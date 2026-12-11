@@ -91,3 +91,59 @@ def test_replay_travels_the_console_path(server):
     assert 100 <= r["ttfa_ms"] < 2000 and r["inr"] > 0
     assert server.conns[-1].state["bytes"] == len(audio.to_pcm16(mixed))     # every sample reached the model side
     assert judge({"tool": "calc_egfr", "args": {"creatinine_mg_dl": 1.8}}, r["calls"])[0]
+
+
+def _riff(fmt_tag, bits, channels, rate, payload, extensible=False):
+    import struct
+    block = channels * bits // 8
+    if extensible:
+        fmt = struct.pack("<HHIIHH", 0xFFFE, channels, rate, rate * block, block, bits) + struct.pack("<HHI", 22, bits, 3) \
+            + struct.pack("<H", fmt_tag) + b"\x00\x00\x00\x00\x10\x00\x80\x00\x00\xaa\x00\x38\x9b\x71"
+    else:
+        fmt = struct.pack("<HHIIHH", fmt_tag, channels, rate, rate * block, block, bits)
+    chunks = b"fmt " + struct.pack("<I", len(fmt)) + fmt + b"LIST" + struct.pack("<I", 4) + b"INFO" + b"data" + struct.pack("<I", len(payload)) + payload
+    return b"RIFF" + struct.pack("<I", 4 + len(chunks)) + b"WAVE" + chunks
+
+
+@pytest.mark.parametrize("kind", ["pcm24", "pcm32", "float32", "float32_extensible", "pcm8"])
+def test_loader_reads_field_recording_formats(tmp_path, kind):
+    """Freesound field recordings come as 24-bit or 32-bit stereo at 44.1 kHz; the stdlib wave module rejects them."""
+    rate, n = 44100, 44100
+    t = np.arange(n) / rate
+    left, right = 0.5 * np.sin(2 * np.pi * 1000 * t), 0.5 * np.sin(2 * np.pi * 1000 * t)
+    st = np.stack([left, right], axis=1)
+    if kind == "pcm24":
+        v = (st * (1 << 23)).astype(np.int32).reshape(-1)
+        payload = b"".join(int(s).to_bytes(3, "little", signed=True) for s in v)
+        raw = _riff(1, 24, 2, rate, payload)
+    elif kind == "pcm32":
+        raw = _riff(1, 32, 2, rate, (st * (1 << 31)).astype("<i4").tobytes())
+    elif kind == "pcm8":
+        raw = _riff(1, 8, 2, rate, ((st * 127) + 128).astype(np.uint8).tobytes())
+    else:
+        raw = _riff(3, 32, 2, rate, st.astype("<f4").tobytes(), extensible=kind.endswith("extensible"))
+    p = tmp_path / f"{kind}.wav"
+    p.write_bytes(raw)
+    x, got_rate = audio.load_wav(p)
+    assert got_rate == rate and len(x) == n
+    assert abs(float(np.sqrt((x ** 2).mean())) - 0.5 / np.sqrt(2)) < (0.01 if kind != "pcm8" else 0.02)
+    y = audio.read_wav(p)
+    assert len(y) == 16000 and abs(float(np.abs(y).max()) - 0.5) < 0.03
+
+
+def test_prep_noise_makes_a_clean_loop(tmp_path, monkeypatch):
+    import sys
+    from eval import prep_noise
+    rate = 44100
+    t = np.arange(rate * 6) / rate
+    src = (0.3 * np.sign(np.sin(2 * np.pi * 900 * t)) * ((t * 9) % 1 < 0.7) + 0.05).astype("<f4")     # gated buzz with DC offset
+    (tmp_path / "rec.wav").write_bytes(_riff(3, 32, 1, rate, src.tobytes()))
+    out = tmp_path / "mri.wav"
+    monkeypatch.setattr(sys, "argv", ["prep_noise", str(tmp_path / "rec.wav"), "-o", str(out), "--start", "1", "--seconds", "4"])
+    prep_noise.main()
+    x, r = audio.load_wav(out)
+    assert r == rate and abs(len(x) / rate - 3.95) < 0.01                      # 4 s minus the 50 ms crossfade
+    assert abs(float(np.abs(x).max()) - 0.7) < 0.01 and abs(float(x.mean())) < 0.01
+    faded = prep_noise.make_loop(np.linspace(-1, 1, rate * 2, dtype=np.float32), rate)
+    assert abs(float(faded[0]) - float(faded[-1])) < 0.01                       # end meets start: no click at the seam
+    assert abs(float(np.linspace(-1, 1, rate * 2)[-1]) - (-1.0)) > 1.9          # the raw ramp would have jumped by 2

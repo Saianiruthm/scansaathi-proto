@@ -91,10 +91,17 @@ python -m uvicorn server.main:app --port 8000
 ## What the prototype demonstrates
 
 **Tanglish and Hinglish barge-in under MRI noise.**
-A scanner recording placed at `client/noise/mri.wav` (mp3 and ogg also work) is mixed into what the model hears at 10,
-5 or 0 dB signal-to-noise ratio. The top bar shows `noise: recording (mri.wav)`; without a file it falls back to a
-synthetic buzz, which is a wiring check and not evidence. The noise is mixed in after the browser's noise
-suppression, so it is a harsher test than a real room with a headset.
+The scanner recording at `client/noise/mri.wav` is mixed into what the model hears at 10, 5 or 0 dB signal-to-noise
+ratio. The top bar shows `noise: recording (mri.wav)`; without the file it falls back to a synthetic buzz, which is a
+wiring check and not evidence. This is a worst case on two counts: the recording was made inside the magnet room,
+not at the console behind the wall, and it is mixed in after the browser's noise suppression.
+
+`eval.prep_noise` turns a field recording (24-bit or 32-bit, stereo, any sample rate) into that file: mono, a 30 s
+segment that loops without a click, peak-normalised.
+
+```
+python -m eval.prep_noise path/to/recording.wav -o client/noise/mri.wav --start 2 --seconds 30
+```
 
 Open mic versus push-to-talk is the finding: at 0 dB, server voice activity detection can trigger on the scanner;
 push-to-talk does not, because the turn boundary is the operator's thumb. Hence push-to-talk in MRI rooms.
@@ -146,7 +153,7 @@ server/preflight.py  terminal check of settings, credentials and one Live sessio
 server/knowledge.py, calculators.py, store.py
 corpus/            synthetic SOPs, vendor manual, reporting rules, past tickets, chat tips
 room_cards/        what sits in the session context for this room
-eval/              golden set, noise mixing, replay harness
+eval/              golden set, noise preparation and mixing, replay harness
 tests/             offline test suite
 ```
 
@@ -184,6 +191,13 @@ Differences from the idea deck: retrieval is local BM25 behind the same `search_
 Gemini Enterprise data store; the mock systems are SQLite instead of Firestore; search is blocking because local
 retrieval takes about a millisecond. The Aster CT-64 scanner and all SOP content are fictional. Nothing here is
 clinical guidance, and there is no patient data.
+
+## Credits
+
+MRI noise: `client/noise/mri.wav` is derived from "MRI - TIRM - turbo inversion recovery magnitude.wav" by solidphase
+(https://freesound.org/people/solidphase/sounds/442834/), a 1.5 Tesla scanner recorded with binaural microphones,
+licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changes: trimmed to a 30 s segment,
+downmixed to mono, crossfaded to loop, peak-normalised, converted to 16-bit.
 
 ## Tests
 

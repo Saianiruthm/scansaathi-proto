@@ -1,10 +1,18 @@
 Scanner noise for the console mixer and the eval harness.
 
-Place an MRI scanner recording here as mri.wav (mri.mp3 or mri.ogg also work). The console then shows
-"noise: recording (mri.wav)" and mixes it into what the model hears at 10, 5 or 0 dB signal-to-noise ratio.
-The eval harness takes the same file:
+mri.wav is derived from "MRI - TIRM - turbo inversion recovery magnitude.wav" by solidphase
+https://freesound.org/people/solidphase/sounds/442834/
+Licence: Creative Commons Attribution 4.0, https://creativecommons.org/licenses/by/4.0/
+Changes: trimmed to a 30 s segment, downmixed to mono, crossfaded to loop, peak-normalised, converted to 16-bit.
+
+It is produced from the original download with:
+
+    python -m eval.prep_noise path/to/recording.wav -o client/noise/mri.wav --start 2 --seconds 30
+
+The console shows "noise: recording (mri.wav)" and mixes it into what the model hears at 10, 5 or 0 dB
+signal-to-noise ratio. The eval harness takes the same file:
 
     python -m eval.replay --noise client/noise/mri.wav
 
-Recordings are not committed to the repository; record the source and licence of the file used alongside any
-reported results. Without a file the console falls back to a synthetic buzz, which is a wiring check, not evidence.
+Without the file the console falls back to a synthetic buzz, which is a wiring check, not evidence.
+If a different recording is used, update the credit above and in README.md.

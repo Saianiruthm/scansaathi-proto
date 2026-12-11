@@ -6,4 +6,3 @@ data/scansaathi.db
 eval/clips/*.wav
 eval/mixed/
 eval/results.csv
-client/noise/mri.*
