@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ScanSaathi · CT Room 1</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <div class="brand"><b>ScanSaathi</b> <span id="room">CT Room 1</span></div>
+  <div class="controls">
+    <label>Turn-taking
+      <select id="mode"><option value="ptt">Push-to-talk</option><option value="vad">Open mic</option></select>
+    </label>
+    <label>MRI noise
+      <select id="snr"><option value="off">Off</option><option value="10">10 dB SNR</option><option value="5">5 dB SNR</option><option value="0">0 dB SNR</option></select>
+    </label>
+    <label class="check"><input type="checkbox" id="monitor"> hear noise</label>
+    <span class="chip" id="noiseSrc" title="Noise source">noise: none</span>
+  </div>
+  <div class="hud">
+    <span class="chip amber" id="hudTtfa" title="End of speech to first audio played">first audio –</span>
+    <span class="chip amber" id="hudBarge" title="Barge-in: speech onset to silent playback">barge-in –</span>
+    <span class="chip" id="hudCost" title="Measured from usageMetadata">₹0.00</span>
+  </div>
+</header>
+
+<div id="banner" class="banner hidden"></div>
+
+<main>
+  <section class="col transcript">
+    <h2>Live transcript</h2>
+    <div id="log" class="log"></div>
+    <form id="textForm" class="textrow">
+      <input id="textInput" placeholder="Type instead of speaking (for a first check)" autocomplete="off">
+      <button>Send</button>
+    </form>
+  </section>
+
+  <section class="col cards">
+    <div class="card" id="sourceCard">
+      <h2>Source</h2>
+      <div id="source" class="muted">The document, section and page behind the last answer appear here.</div>
+    </div>
+    <div class="card" id="draftCard">
+      <h2>Action draft <span id="draftState" class="muted"></span></h2>
+      <div id="draft" class="muted">Nothing is written until the read-back is confirmed.</div>
+      <div class="row hidden" id="draftButtons">
+        <button id="btnConfirm" class="go">Confirm</button>
+        <button id="btnCancel" class="ghost">Cancel</button>
+      </div>
+    </div>
+    <div class="card small">
+      <h2>Under the hood</h2>
+      <div id="trace" class="trace muted">Tool calls and their latency appear here.</div>
+    </div>
+  </section>
+
+  <section class="col board">
+    <h2>Systems of record <span class="muted">(mock) </span><button id="btnReset" class="link">reset</button></h2>
+    <h3>Tickets</h3><div id="tickets" class="muted">No tickets yet.</div>
+    <h3>Inventory</h3><div id="stock"></div>
+    <h3>Incident register</h3><div id="incidents" class="muted">No entries.</div>
+  </section>
+</main>
+
+<footer>
+  <button id="ptt" disabled>Connect</button>
+  <div class="pttHelp"><b id="pttTitle">Click to connect the microphone</b><span id="pttSub">Chrome will ask for mic permission. Use a headset.</span></div>
+  <canvas id="meter" width="260" height="36"></canvas>
+  <div class="status" id="status">offline</div>
+</footer>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

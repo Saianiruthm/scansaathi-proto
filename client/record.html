@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ScanSaathi · record the golden set</title>
+<link rel="stylesheet" href="/static/style.css">
+<style>
+  body { display: block; padding: 20px; max-width: 900px; margin: auto; }
+  .item { display: grid; grid-template-columns: 60px 1fr 150px 90px; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--hair); }
+  .item button { height: 40px; } .item button.rec { background: var(--red); color: #fff; border-color: var(--red); }
+  .done { color: var(--green); font-weight: 700; }
+</style>
+</head>
+<body>
+<h1 style="font-size:20px">Record the golden set</h1>
+<p class="muted">Hold a row's button, say the line the way you would at the console, release. Each take downloads as <b>&lt;id&gt;.wav</b> (16 kHz mono).
+Move the files into <code>eval/clips/</code>, then run <code>python -m eval.replay</code>. Record in a quiet room: the noise is mixed in afterwards at exact levels.</p>
+<button id="start" class="go">Enable microphone</button>
+<div id="list"></div>
+<script>
+'use strict';
+let ctx, cap, active = null, frames = [];
+function wav(chunks) {
+  const n = chunks.reduce((a, c) => a + c.byteLength, 0), buf = new ArrayBuffer(44 + n), v = new DataView(buf);
+  const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  str(0, 'RIFF'); v.setUint32(4, 36 + n, true); str(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, n, true);
+  let o = 44; for (const c of chunks) { new Uint8Array(buf, o).set(new Uint8Array(c)); o += c.byteLength; }
+  return new Blob([buf], { type: 'audio/wav' });
+}
+document.getElementById('start').onclick = async () => {
+  ctx = new AudioContext();
+  await ctx.audioWorklet.addModule('/static/capture-worklet.js');
+  // Processing off: record the raw voice, so the mixed-in noise level is exact.
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+  const mic = ctx.createMediaStreamSource(stream);
+  cap = new AudioWorkletNode(ctx, 'capture-processor', { numberOfInputs: 2, numberOfOutputs: 0 });
+  mic.connect(cap, 0, 0); mic.connect(cap, 0, 1);
+  cap.port.onmessage = (e) => { if (active) frames.push(e.data.pcm); };
+  document.getElementById('start').textContent = 'Microphone on'; document.getElementById('start').disabled = true;
+};
+fetch('/api/golden').then((r) => r.json()).then((rows) => {
+  const list = document.getElementById('list');
+  for (const g of rows) {
+    const row = document.createElement('div'); row.className = 'item';
+    row.innerHTML = `<b>${g.id}</b><div>${g.say}<div class="muted" style="font-size:12px">${g.lang} · expects ${g.expect.tool}</div></div><button>Hold to record</button><span></span>`;
+    const btn = row.querySelector('button'), mark = row.querySelector('span');
+    btn.onpointerdown = () => { if (!cap) return alert('Enable the microphone first.'); frames = []; active = g.id; btn.classList.add('rec'); btn.textContent = 'Recording'; };
+    btn.onpointerup = btn.onpointerleave = () => {
+      if (active !== g.id) return;
+      setTimeout(() => {
+        active = null; btn.classList.remove('rec'); btn.textContent = 'Hold to record';
+        if (frames.length < 8) { mark.textContent = 'too short'; return; }
+        const a = document.createElement('a'); a.href = URL.createObjectURL(wav(frames)); a.download = g.id + '.wav'; a.click();
+        mark.textContent = 'saved'; mark.className = 'done';
+      }, 150);
+    };
+    list.appendChild(row);
+  }
+});
+</script>
+</body>
+</html>

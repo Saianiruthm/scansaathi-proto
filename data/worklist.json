@@ -1,0 +1,11 @@
+{
+  "_note": "SYNTHETIC worklist. No real patients. Names are never stored or shown.",
+  "room": "CT Room 1",
+  "scanner_id": "ASTER-CT64-01",
+  "current_index": 0,
+  "studies": [
+    {"worklist_no": 4471, "age_years": 58, "sex": "male", "study": "CECT abdomen, triphasic", "protocol_id": "P-ABD-3P", "referral_question": "Liver SOL, ? HCC", "patient_class": "outpatient"},
+    {"worklist_no": 4472, "age_years": 34, "sex": "female", "study": "CT KUB", "protocol_id": "P-KUB", "referral_question": "Right loin pain, ? ureteric stone", "patient_class": "outpatient"},
+    {"worklist_no": 4473, "age_years": 67, "sex": "male", "study": "CT brain plain", "protocol_id": "P-HEAD", "referral_question": "Left-sided weakness for 2 hours", "patient_class": "emergency"}
+  ]
+}

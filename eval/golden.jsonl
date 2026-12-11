@@ -1,0 +1,24 @@
+{"id": "ta01", "lang": "ta-en", "say": "Saathi, triphasic CT abdomen, patient 62 kg. Contrast evlo?", "expect": {"tool": "calc_contrast", "args": {"protocol_id": "P-ABD-3P", "weight_kg": 62}}}
+{"id": "ta02", "lang": "ta-en", "say": "Creatinine 1.8 irukku. Contrast kudukkalaama?", "expect": {"tool": "calc_egfr", "args": {"creatinine_mg_dl": 1.8}}}
+{"id": "ta03", "lang": "ta-en", "say": "Console-la error E 3207 varudhu. Enna pannanum?", "expect": {"tool": "lookup_error_code", "code": "E-3207"}}
+{"id": "ta04", "lang": "ta-en", "say": "Iohexol stock evlo irukku?", "expect": {"tool": "check_stock", "contains": {"item": "iohexol"}}}
+{"id": "ta05", "lang": "ta-en", "say": "Patient-ku pacemaker irukku, MRI edukkalaama?", "expect": {"tool": "search_knowledge", "contains": {"query_en": "pacemaker"}}}
+{"id": "ta06", "lang": "ta-en", "say": "Stroke MRI-ku minimum enna sequences venum?", "expect": {"tool": "search_knowledge", "contains": {"query_en": "stroke"}}}
+{"id": "ta07", "lang": "ta-en", "say": "Routine CECT abdomen, patient 78 kg. Contrast evlo, rate enna?", "expect": {"tool": "calc_contrast", "args": {"protocol_id": "P-ABD-PV", "weight_kg": 78}}}
+{"id": "ta08", "lang": "ta-en", "say": "E 1104 cooling flow low nu varudhu. Enna check pannanum?", "expect": {"tool": "lookup_error_code", "code": "E-1104"}}
+{"id": "ta09", "lang": "ta-en", "say": "E 3207 warm-up-ku apram thirumba varudhu. Scanner down, patient table-la illa. Fault ticket podu.", "expect": {"tool": "prepare_action", "args": {"action_type": "fault_ticket", "scanner_down": "yes", "patient_on_table": "no"}, "code": "E-3207"}}
+{"id": "ta10", "lang": "ta-en", "say": "Rendu iohexol vial use pannitten, stock update pannu.", "expect": {"tool": "prepare_action", "args": {"action_type": "stock_update", "quantity": 2}, "contains": {"item": "iohexol"}}}
+{"id": "ta11", "lang": "ta-en", "say": "Indha patient-ku left side weakness, rendu mani neram aachu. Study-a STAT-a mark pannu.", "expect": {"tool": "prepare_action", "args": {"action_type": "stat_flag"}}}
+{"id": "ta12", "lang": "ta-en", "say": "Contrast kudukkumbodhu kai veengiduchu, extravasation. Enna pannanum?", "expect": {"tool": "search_knowledge", "contains": {"query_en": "extravasation"}}}
+{"id": "hi01", "lang": "hi-en", "say": "Saathi, triphasic CT abdomen hai, patient 62 kilo ka. Contrast kitna dena hai?", "expect": {"tool": "calc_contrast", "args": {"protocol_id": "P-ABD-3P", "weight_kg": 62}}}
+{"id": "hi02", "lang": "hi-en", "say": "Creatinine 1.8 hai. Contrast de sakte hain kya?", "expect": {"tool": "calc_egfr", "args": {"creatinine_mg_dl": 1.8}}}
+{"id": "hi03", "lang": "hi-en", "say": "Console pe error E 3207 aa raha hai. Kya karna hai?", "expect": {"tool": "lookup_error_code", "code": "E-3207"}}
+{"id": "hi04", "lang": "hi-en", "say": "Injector syringe kitne bache hain?", "expect": {"tool": "check_stock", "contains": {"item": "syringe"}}}
+{"id": "hi05", "lang": "hi-en", "say": "Patient ko pehle contrast se reaction hua tha. Ab kya karein?", "expect": {"tool": "search_knowledge", "contains": {"query_en": "reaction"}}}
+{"id": "hi06", "lang": "hi-en", "say": "CT pulmonary angio hai, patient 70 kilo. Contrast aur rate batao.", "expect": {"tool": "calc_contrast", "args": {"protocol_id": "P-CTPA"}}}
+{"id": "hi07", "lang": "hi-en", "say": "Creatinine 3.1 hai is patient ka.", "expect": {"tool": "calc_egfr", "args": {"creatinine_mg_dl": 3.1}}}
+{"id": "hi08", "lang": "hi-en", "say": "E 2051 aa gaya, table hil nahi raha. Scanner band hai, patient table pe hai. Ticket raise karo.", "expect": {"tool": "prepare_action", "args": {"action_type": "fault_ticket", "scanner_down": "yes", "patient_on_table": "yes"}, "code": "E-2051"}}
+{"id": "hi09", "lang": "hi-en", "say": "Patient ko pacemaker hai, MRI kar sakte hain?", "expect": {"tool": "search_knowledge", "contains": {"query_en": "pacemaker"}}}
+{"id": "hi10", "lang": "hi-en", "say": "Report incomplete bol ke wapas aa gayi. Aisa kyun hota hai?", "expect": {"tool": "search_knowledge", "contains": {"query_en": "incomplete"}}}
+{"id": "hi11", "lang": "hi-en", "say": "Do iohexol vial use ho gaye, stock update kar do.", "expect": {"tool": "prepare_action", "args": {"action_type": "stock_update", "quantity": 2}, "contains": {"item": "iohexol"}}}
+{"id": "hi12", "lang": "hi-en", "say": "Contrast reaction hua hai, register mein entry kar do: 40 mL ke baad patient ko rash aaya, injection rok diya.", "expect": {"tool": "prepare_action", "args": {"action_type": "incident_log"}}}
