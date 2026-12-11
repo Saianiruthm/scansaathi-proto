@@ -12,29 +12,67 @@ display, citation and action-draft cards, and a live board for the mocked ticket
 
 ## Run
 
-Requirements: Python 3.11 or newer, Chrome, a headset, a Google Cloud project with the Agent Platform API enabled.
+Requirements: Python 3.11 or newer, Chrome, a headset, the gcloud CLI, and a Google Cloud project with billing linked.
+Everything below runs in a terminal from the repository folder.
 
-```
-# Windows PowerShell                          # macOS / Linux
-python -m venv .venv                          python3 -m venv .venv
-.venv\Scripts\Activate.ps1                    source .venv/bin/activate
-pip install -r requirements.txt               pip install -r requirements.txt
-copy .env.example .env                        cp .env.example .env
-```
+### One-time setup
 
-Set `GOOGLE_CLOUD_PROJECT` in `.env`, then authenticate:
+Windows PowerShell:
 
-```
-gcloud config set project PROJECT_ID
+```powershell
+# if Activate.ps1 is blocked:  Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+Copy-Item .env.example .env
+
+gcloud auth login
+$PROJECT = gcloud projects list --filter="name=scansaathi-proto" --format="value(projectId)"
+$PROJECT                                   # must print exactly one project ID
+gcloud config set project $PROJECT
 gcloud services enable aiplatform.googleapis.com
 gcloud auth application-default login
-gcloud auth application-default set-quota-project PROJECT_ID
+gcloud auth application-default set-quota-project $PROJECT
+(Get-Content .env) -replace '^GOOGLE_CLOUD_PROJECT=.*', "GOOGLE_CLOUD_PROJECT=$PROJECT" | Set-Content .env -Encoding ascii
 ```
 
-Start the server and open http://localhost:8000 in Chrome:
+macOS / Linux:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+
+gcloud auth login
+PROJECT=$(gcloud projects list --filter="name=scansaathi-proto" --format="value(projectId)")
+echo "$PROJECT"                            # must print exactly one project ID
+gcloud config set project "$PROJECT"
+gcloud services enable aiplatform.googleapis.com
+gcloud auth application-default login
+gcloud auth application-default set-quota-project "$PROJECT"
+sed -i.bak "s/^GOOGLE_CLOUD_PROJECT=.*/GOOGLE_CLOUD_PROJECT=$PROJECT/" .env && rm .env.bak
+```
+
+`scansaathi-proto` in the filter is the project's display name. The project ID it prints can differ from the name
+(Google may append digits). If nothing prints, run `gcloud projects list`, then set `PROJECT` to the ID by hand and
+continue from `gcloud config set project`.
+
+### Check, then start
 
 ```
-python -m pytest -q
+python -m server.preflight
+python -m uvicorn server.main:app --port 8000
+```
+
+`server.preflight` checks the settings, the credentials and one real Live API session, and prints a fix next to
+anything that fails. When it ends with `Ready`, open http://localhost:8000 in Chrome.
+
+### Every later run
+
+```
+.venv\Scripts\Activate.ps1        # macOS / Linux: source .venv/bin/activate
+python -m server.preflight
 python -m uvicorn server.main:app --port 8000
 ```
 
@@ -104,6 +142,7 @@ server/agent.py    the agent: instruction, Room Card, tool list
 server/tools.py    what the model can call
 server/actions.py  prepare / commit / cancel / escalate, and the policy checks
 server/runtime.py  per-session state and the spoken-confirmation check
+server/preflight.py  terminal check of settings, credentials and one Live session
 server/knowledge.py, calculators.py, store.py
 corpus/            synthetic SOPs, vendor manual, reporting rules, past tickets, chat tips
 room_cards/        what sits in the session context for this room

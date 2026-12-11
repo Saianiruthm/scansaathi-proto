@@ -161,3 +161,16 @@ def test_cancel_and_expiry(rt, store, monkeypatch):
     monkeypatch.setattr(config, "DRAFT_TTL_S", -1)
     assert asyncio.run(actions.commit(rt, store, d2["draft_id"]))["status"] == "refused"
     assert store.board()["tickets"] == []
+
+
+def test_preflight_stops_on_a_placeholder_project():
+    import os
+    import subprocess
+    import sys
+
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GOOGLE_")}
+    env.update(GOOGLE_GENAI_USE_ENTERPRISE="TRUE", GOOGLE_CLOUD_PROJECT="project-id", GOOGLE_CLOUD_LOCATION="us-central1")
+    r = subprocess.run([sys.executable, "-m", "server.preflight"], env=env, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 1
+    assert "[FAIL] GOOGLE_CLOUD_PROJECT" in r.stdout and "gcloud projects list" in r.stdout
+    assert "Live session: skipped" in r.stdout          # no network call is attempted with bad settings
