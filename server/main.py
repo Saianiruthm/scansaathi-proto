@@ -268,14 +268,18 @@ def create_app(agent=None, store: Store | None = None) -> FastAPI:
                     except Exception:
                         pass
         finally:
+            # Everything that must happen is synchronous and comes first, so it still runs if this task is
+            # cancelled mid-teardown (server shutdown, abrupt disconnect). A session left in `live` would count
+            # against MAX_SESSIONS forever.
+            live.pop(sid, None)
+            runtime.SESSIONS.pop(sid, None)
+            rt.inject = None
             queue.close()
             for t in tasks:
                 t.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
             store.audit(sid, "session_end", {"usage": rt.usage, "cost": rt.cost(), "seconds": round(time.time() - rt.created, 1),
                                              "tool_calls": len(rt.tool_calls)})
-            live.pop(sid, None)
-            runtime.SESSIONS.pop(sid, None)
+            await asyncio.gather(*tasks, return_exceptions=True)
             try:
                 await ws.close()
             except Exception:

@@ -4,6 +4,7 @@ No network and no credentials: this proves the plumbing (audio relay, tool loop,
 acknowledgement), not the model's behaviour.
 """
 import asyncio
+import concurrent.futures
 import contextlib
 import json
 
@@ -124,6 +125,21 @@ def _client(script, monkeypatch, **cfg):
     return TestClient(create_app(agent=build_agent(model=llm), store=store)), llm, store
 
 
+@contextlib.contextmanager
+def _ws(client, url):
+    """Open a console socket. On exit the test client cancels an endpoint that is still tearing down its live
+    session and reports that as CancelledError; that is harness teardown, not a server failure, so it is ignored
+    once the test body has finished cleanly."""
+    finished = False
+    try:
+        with client.websocket_connect(url) as ws:
+            yield ws
+            finished = True
+    except concurrent.futures.CancelledError:
+        if not finished:
+            raise
+
+
 def _collect(ws, until, limit=80):
     """Read frames until a JSON message satisfies `until`. Returns (json messages, audio byte count)."""
     msgs, audio = [], 0
@@ -151,7 +167,7 @@ def test_grounded_answer_roundtrip(monkeypatch):
             await conn.emit(_audio(), _say(f"{payload.response['volume_ml']} mL"), _done())
 
     client, llm, store = _client(script, monkeypatch)
-    with client, client.websocket_connect("/ws/t?mode=ptt") as ws:
+    with client, _ws(client, "/ws/t?mode=ptt") as ws:
         assert ws.receive_json()["type"] == "ready"
         ws.send_text(json.dumps({"type": "text", "text": "triphasic, 62 kg, contrast evlo?"}))
         msgs, audio = _collect(ws, lambda j: j["type"] == "usage")
@@ -193,7 +209,7 @@ def test_fault_ticket_handoff_with_push_to_talk_confirm(monkeypatch):
             await conn.emit(_audio(), _say(f"Ticket {payload.response.get('ticket_id')}"), _done())
 
     client, llm, store = _client(script, monkeypatch, ACK_DELAY_S=0.3)
-    with client, client.websocket_connect("/ws/t?mode=ptt") as ws:
+    with client, _ws(client, "/ws/t?mode=ptt") as ws:
         ws.receive_json()
         ws.send_text(json.dumps({"type": "text", "text": "E-3207 warm-up-ku apram thirumba varudhu, patient table-la illa"}))
         msgs, _ = _collect(ws, lambda j: j["type"] == "turn_complete")
@@ -232,7 +248,7 @@ def test_commit_without_spoken_confirm_is_refused(monkeypatch):
             await conn.emit(_audio(), _done())
 
     client, llm, store = _client(script, monkeypatch, CONFIRM_WAIT_S=0.2)
-    with client, client.websocket_connect("/ws/t?mode=ptt") as ws:
+    with client, _ws(client, "/ws/t?mode=ptt") as ws:
         ws.receive_json()
         ws.send_text(json.dumps({"type": "text", "text": "mark this STAT"}))
         msgs, _ = _collect(ws, lambda j: j["type"] == "turn_complete")
@@ -255,7 +271,7 @@ def test_open_mic_config_and_tap_confirm(monkeypatch):
             await conn.emit(_audio(), _done())
 
     client, llm, store = _client(script, monkeypatch, ACK_DELAY_S=-1)
-    with client, client.websocket_connect("/ws/t?mode=vad") as ws:
+    with client, _ws(client, "/ws/t?mode=vad") as ws:
         ws.receive_json()
         ws.send_text(json.dumps({"type": "text", "text": "log an extravasation"}))
         msgs, _ = _collect(ws, lambda j: j["type"] == "turn_complete")
@@ -275,15 +291,15 @@ def test_public_link_guards(monkeypatch):
 
     client, llm, store = _client(script, monkeypatch, ACCESS_CODE="zone3", MAX_SESSIONS=1)
     with client:
-        with client.websocket_connect("/ws/t?mode=ptt") as ws:                 # no code
+        with _ws(client, "/ws/t?mode=ptt") as ws:                                  # no code
             assert "Access code" in ws.receive_json()["message"]
-        with client.websocket_connect("/ws/t?mode=ptt&k=wrong") as ws:
+        with _ws(client, "/ws/t?mode=ptt&k=wrong") as ws:
             assert ws.receive_json()["type"] == "error"
         assert llm.conns == []                                                  # refused before any model session opened
         assert client.post("/api/reset").status_code == 403 and client.post("/api/reset?k=zone3").status_code == 200
-        with client.websocket_connect("/ws/a?mode=ptt&k=zone3") as ws1:
+        with _ws(client, "/ws/a?mode=ptt&k=zone3") as ws1:
             assert ws1.receive_json()["type"] == "ready"
-            with client.websocket_connect("/ws/b?mode=ptt&k=zone3") as ws2:    # over the session cap
+            with _ws(client, "/ws/b?mode=ptt&k=zone3") as ws2:                     # over the session cap
                 assert "busy" in ws2.receive_json()["message"]
 
 
@@ -292,7 +308,7 @@ def test_session_time_limit(monkeypatch):
         pass
 
     client, llm, store = _client(script, monkeypatch, MAX_SESSION_S=0.3)
-    with client, client.websocket_connect("/ws/t?mode=ptt") as ws:
+    with client, _ws(client, "/ws/t?mode=ptt") as ws:
         assert ws.receive_json()["type"] == "ready"
         msgs, _ = _collect(ws, lambda j: j["type"] == "error")
     assert "cap spend" in msgs[-1]["message"]
