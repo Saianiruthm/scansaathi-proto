@@ -119,7 +119,9 @@ def prepare(rt: SessionRT, store: Store, action_type: str, details: str = "", er
         payload.update(item=row["item"], quantity=int(quantity), on_hand_after=after, min_qty=row["min_qty"])
 
     draft_id = "D-" + uuid.uuid4().hex[:4].upper()
-    read_back = f"{title} to {queue}. " + ". ".join(f"{k}: {v}" for k, v in fields) + "."
+    # Spoken read-back: what the tech said or decided. Auto-filled fields stay on the card, not in the tech's ear.
+    spoken = [(k, v) for k, v in fields if k not in ("Scanner", "First seen", "Time", "To")]
+    read_back = f"{title} to {queue}. " + ". ".join(f"{k}: {v}" for k, v in spoken) + "."
     draft = {"id": draft_id, "kind": kind, "title": title, "queue": queue, "fields": fields, "payload": payload,
              "read_back": read_back, "created": time.time(), "status": "drafted"}
     rt.drafts[draft_id] = draft

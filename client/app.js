@@ -113,7 +113,7 @@ function applyNoise() {
 // ---------------------------------------------------------------- socket
 function connect() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  S.ws = new WebSocket(`${proto}://${location.host}/ws/console?mode=${S.mode}&k=${encodeURIComponent(KEY)}`);
+  S.ws = new WebSocket(`${proto}://${location.host}/ws/console?mode=${S.mode}&lang=${$('lang').value}&k=${encodeURIComponent(KEY)}`);
   S.ws.binaryType = 'arraybuffer';
   S.ws.onopen = () => { S.connected = true; setStatus('connecting to the model…'); };
   S.ws.onclose = () => { S.connected = false; setStatus('disconnected'); $('ptt').classList.remove('live'); $('ptt').textContent = 'Reconnect'; $('ptt').dataset.state = 'reconnect'; };
@@ -254,7 +254,9 @@ $('ptt').addEventListener('pointerdown', async (e) => {
 window.addEventListener('pointerup', release);
 window.addEventListener('keydown', (e) => { if (e.code === 'Space' && !e.repeat && document.activeElement !== $('textInput')) { e.preventDefault(); press(); } });
 window.addEventListener('keyup', (e) => { if (e.code === 'Space' && document.activeElement !== $('textInput')) { e.preventDefault(); release(); } });
-$('mode').addEventListener('change', () => { S.mode = $('mode').value; if (S.ws) { S.ws.onclose = null; S.ws.close(); S.connected = false; connect(); } });
+function reconnect() { if (S.ws) { S.ws.onclose = null; S.ws.close(); S.connected = false; connect(); } }
+$('mode').addEventListener('change', () => { S.mode = $('mode').value; reconnect(); });
+$('lang').addEventListener('change', reconnect);      // the reply language is fixed when a session opens
 $('snr').addEventListener('change', applyNoise);
 $('monitor').addEventListener('change', applyNoise);
 $('textForm').addEventListener('submit', (e) => { e.preventDefault(); const t = $('textInput').value.trim(); if (!t) return; addText('user', t, true); S.tEos = performance.now(); S.awaitFirst = true; sendJson({ type: 'text', text: t }); $('textInput').value = ''; });

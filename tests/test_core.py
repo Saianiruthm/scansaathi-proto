@@ -85,8 +85,13 @@ def test_prepare_asks_for_missing_slots_and_writes_nothing(rt, store):
     res = actions.prepare(rt, store, "fault_ticket", error_code="E-3207")
     assert res["status"] == "needs_info" and set(res["missing"]) == {"scanner_down", "patient_on_table"}
     assert actions.prepare(rt, store, "fault_ticket", error_code="E-9999", scanner_down="yes", patient_on_table="no")["status"] == "needs_info"
-    assert _draft_fault(rt, store)["status"] == "drafted"
+    d = _draft_fault(rt, store)
+    assert d["status"] == "drafted"
     assert store.board()["tickets"] == []
+    # spoken read-back carries what the tech said; auto-filled fields are on the card only
+    assert "Error code: E-3207" in d["read_back"] and "Scanner down: yes" in d["read_back"] and "Patient on table: no" in d["read_back"]
+    assert "First seen" not in d["read_back"] and "Scanner:" not in d["read_back"]
+    assert {"Scanner", "First seen"} <= {k for k, _ in rt.drafts[d["draft_id"]]["fields"]}
 
 
 def test_commit_refused_without_confirmation(rt, store, monkeypatch):

@@ -348,3 +348,28 @@ def test_text_turn_is_never_wrapped_in_open_mic(monkeypatch):
         ws.send_text(json.dumps({"type": "text", "text": "hello"}))
         _collect(ws, lambda j: j["type"] == "turn_complete")
     assert llm.conns[0].realtime == []
+
+
+def test_reply_language_is_set_per_session(monkeypatch):
+    async def script(conn, kind, payload):
+        pass
+
+    client, llm, store = _client(script, monkeypatch)
+    with client:
+        for q in ("", "&lang=ta", "&lang=hi", "&lang=xx"):
+            with _ws(client, "/ws/t?mode=ptt" + q) as ws:
+                assert ws.receive_json()["type"] == "ready"
+                ws.send_text(json.dumps({"type": "text", "text": "hi"}))     # make sure the live session is set up
+                import time as _t
+                for _ in range(50):
+                    if len(llm.requests) > ("", "&lang=ta", "&lang=hi", "&lang=xx").index(q):
+                        break
+                    _t.sleep(0.05)
+    sys_txt = [str(r.config.system_instruction) for r in llm.requests]
+    assert len(sys_txt) == 4
+    assert "decide again on every turn" in sys_txt[0] and "Tanglish" not in sys_txt[0].split("REPLY LANGUAGE")[1][:60]
+    assert "REPLY LANGUAGE for this room: Tamil" in sys_txt[1] and "decide again on every turn" not in sys_txt[1]
+    assert "REPLY LANGUAGE for this room: Hindi" in sys_txt[2]
+    assert "decide again on every turn" in sys_txt[3]                       # unknown value falls back to auto
+    for t in sys_txt:
+        assert "ROOM CARD" in t and "say it back together with the result" in t and "{" not in t

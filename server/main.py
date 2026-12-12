@@ -145,7 +145,7 @@ def create_app(agent=None, store: Store | None = None) -> FastAPI:
 
     # ------------------------------------------------------------- websocket
     @app.websocket("/ws/{client_id}")
-    async def ws_endpoint(ws: WebSocket, client_id: str, mode: str = "ptt", k: str = ""):
+    async def ws_endpoint(ws: WebSocket, client_id: str, mode: str = "ptt", k: str = "", lang: str = "auto"):
         await ws.accept()
         refusal = None
         if config.ACCESS_CODE and k != config.ACCESS_CODE:
@@ -162,10 +162,11 @@ def create_app(agent=None, store: Store | None = None) -> FastAPI:
         rt = runtime.SessionRT(sid, loop=loop, mode=mode)
         runtime.SESSIONS[sid] = rt
         live[sid] = rt
-        await sessions.create_session(app_name=APP_NAME, user_id=client_id, session_id=sid)
+        lang = lang if lang in agent_mod.LANGUAGES else "auto"
+        await sessions.create_session(app_name=APP_NAME, user_id=client_id, session_id=sid, state={"reply_lang": lang})
         queue = LiveRequestQueue()
         rt.live_queue = queue
-        store.audit(sid, "session_start", {"mode": mode, "backend": config.backend()})
+        store.audit(sid, "session_start", {"mode": mode, "lang": lang, "backend": config.backend()})
         send_lock = asyncio.Lock()
 
         async def send_json(msg: dict):

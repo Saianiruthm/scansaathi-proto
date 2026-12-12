@@ -233,6 +233,10 @@ tests/             offline test suite
   without waiting for the server's `interrupted`. Audio already queued is what makes an agent keep talking.
 - **Push-to-talk release is the end of turn** (explicit `activityEnd`), so no end-of-speech silence window is paid.
   The client sends 200 ms of pre-roll and a 100 ms tail so the first and last syllables are not clipped.
+- **Reply language is decided per utterance, or pinned per room.** "Reply in: Auto" mirrors the language of the
+  last utterance; a room can pin Tamil, Hindi or Kannada with English technical nouns. Tool results and SOP text
+  are English and are translated as the agent speaks. A number the tech gives is said back with the result
+  ("Creatinine 1.8: eGFR 43"), so a misheard value is caught before anything is decided on it.
 - **Cost is measured.** The top bar sums `usageMetadata` per session at the prices in `.env`.
 - **Everything is audited.** Tool calls, drafts, refused and accepted commits, acknowledgements and client-side
   latency readings are written to an audit table per session.
