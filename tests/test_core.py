@@ -174,3 +174,44 @@ def test_preflight_stops_on_a_placeholder_project():
     assert r.returncode == 1
     assert "[FAIL] GOOGLE_CLOUD_PROJECT" in r.stdout and "gcloud projects list" in r.stdout
     assert "Live session: skipped" in r.stdout          # no network call is attempted with bad settings
+
+
+def test_env_file_is_read_without_python_dotenv(tmp_path, monkeypatch):
+    import sys
+
+    env = tmp_path / ".env"
+    env.write_text("# comment\nSCAN_TEST_A=one\nSCAN_TEST_B = 'two'\nSCAN_TEST_C=from-file\n\nnot a setting\n")
+    monkeypatch.setitem(sys.modules, "dotenv", None)           # as in a venv where the install failed
+    monkeypatch.setenv("SCAN_TEST_C", "already-set")
+    monkeypatch.delenv("SCAN_TEST_A", raising=False)
+    monkeypatch.delenv("SCAN_TEST_B", raising=False)
+    config.load_env_file(env)
+    import os
+    assert os.environ["SCAN_TEST_A"] == "one" and os.environ["SCAN_TEST_B"] == "two"
+    assert os.environ["SCAN_TEST_C"] == "already-set"          # the shell environment wins over the file
+    monkeypatch.delenv("SCAN_TEST_A"); monkeypatch.delenv("SCAN_TEST_B")
+    config.load_env_file(tmp_path / "missing.env")             # a missing file is not an error
+
+
+def test_preflight_names_an_old_python_and_missing_packages(capsys):
+    from server import preflight
+
+    assert preflight.check_runtime(version=(3, 9, 6), required=["json", "surely_not_installed_pkg"]) is False
+    out = capsys.readouterr().out
+    assert "[FAIL] Python: 3.9.6" in out and "brew install python@3.13" in out
+    assert "[FAIL] packages: missing: surely_not_installed_pkg" in out and "fails until Python is upgraded" in out
+    preflight.ok_all = True
+    assert preflight.check_runtime() is True                   # this environment is complete
+    assert "[OK  ] packages: all installed" in capsys.readouterr().out
+
+
+def test_preflight_and_config_stay_runnable_on_old_python():
+    """They must load on Python 3.9 to report the problem, so no newer syntax and no `X | None` annotations."""
+    import ast
+
+    for name in ("preflight.py", "config.py", "__init__.py"):
+        src = (config.ROOT / "server" / name).read_text(encoding="utf-8")
+        tree = ast.parse(src, feature_version=(3, 9))
+        for node in ast.walk(tree):
+            ann = getattr(node, "annotation", None) or getattr(node, "returns", None)
+            assert not (ann is not None and any(isinstance(n, ast.BinOp) for n in ast.walk(ann))), f"{name}: union annotation"

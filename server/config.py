@@ -4,12 +4,28 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-try:  # optional: load .env if python-dotenv is installed (it ships with google-adk)
-    from dotenv import load_dotenv
+def load_env_file(path) -> None:
+    """Read KEY=VALUE lines into the environment without overriding what is already set. Uses python-dotenv when
+    it is installed and a small parser otherwise, so settings never vanish silently in a half-installed venv."""
+    try:
+        from dotenv import load_dotenv
 
-    load_dotenv(ROOT / ".env")
-except Exception:  # pragma: no cover
-    pass
+        load_dotenv(path)
+        return
+    except Exception:
+        pass
+    try:
+        for ln in Path(path).read_text(encoding="utf-8").splitlines():
+            ln = ln.strip()
+            if not ln or ln.startswith("#") or "=" not in ln:
+                continue
+            k, v = ln.split("=", 1)
+            os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+    except OSError:
+        pass
+
+
+load_env_file(ROOT / ".env")
 
 
 def _flag(name: str, default: str = "0") -> bool:

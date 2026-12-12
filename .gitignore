@@ -6,3 +6,4 @@ data/scansaathi.db
 eval/clips/*.wav
 eval/mixed/
 eval/results.csv
+.adc.json

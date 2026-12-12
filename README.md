@@ -23,9 +23,11 @@ Windows PowerShell:
 git clone https://github.com/Saianiruthm/scansaathi-proto.git
 cd scansaathi-proto
 
+python --version                           # needs 3.11 or newer
 # if Activate.ps1 is blocked:  Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 python -m venv .venv
 .venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
 pip install -r requirements.txt
 Copy-Item .env.example .env
 
@@ -45,8 +47,11 @@ macOS / Linux:
 git clone https://github.com/Saianiruthm/scansaathi-proto.git
 cd scansaathi-proto
 
+python3 --version                          # needs 3.11 or newer; the macOS system python3 is 3.9
+# if it is older:  brew install python@3.13   and use python3.13 in the next line
 python3 -m venv .venv
 source .venv/bin/activate
+python -m pip install --upgrade pip
 pip install -r requirements.txt
 cp .env.example .env
 
@@ -64,6 +69,22 @@ sed -i.bak "s/^GOOGLE_CLOUD_PROJECT=.*/GOOGLE_CLOUD_PROJECT=$PROJECT/" .env && r
 (Google may append digits). If nothing prints, run `gcloud projects list`, then set `PROJECT` to the ID by hand and
 continue from `gcloud config set project`.
 
+### Keeping these credentials separate (optional)
+
+`gcloud auth application-default login` writes one machine-wide credentials file. On a machine that also uses gcloud
+for other projects, the next such login replaces it and this app stops authenticating. Pinning a private copy avoids
+that; `.adc.json` is ignored by git and by the container build.
+
+```bash
+cp ~/.config/gcloud/application_default_credentials.json .adc.json
+echo "GOOGLE_APPLICATION_CREDENTIALS=$PWD/.adc.json" >> .env
+```
+
+```powershell
+Copy-Item "$env:APPDATA\gcloud\application_default_credentials.json" .adc.json
+Add-Content .env "GOOGLE_APPLICATION_CREDENTIALS=$PWD\.adc.json"
+```
+
 ### Check, then start
 
 ```
@@ -71,8 +92,8 @@ python -m server.preflight
 python -m uvicorn server.main:app --port 8000
 ```
 
-`server.preflight` checks the settings, the credentials and one real Live API session, and prints a fix next to
-anything that fails. When it ends with `Ready`, open http://localhost:8000 in Chrome.
+`server.preflight` checks the Python version, the installed packages, the settings, the credentials and one real
+Live API session, and prints a fix next to anything that fails. When it ends with `Ready`, open http://localhost:8000 in Chrome.
 
 ### Every later run
 
@@ -245,6 +266,7 @@ The red banner at the top of the page shows the server's error text.
 
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
+| `pip install` finds no matching `google-adk` | Python older than 3.11 (the macOS system `python3` is 3.9) | install a newer Python and recreate `.venv` with it |
 | "DefaultCredentialsError" | no application default credentials | `gcloud auth application-default login` |
 | 403 or "permission denied" | API not enabled, or wrong project or account | rerun the `gcloud` block; check `gcloud config list` |
 | 404 or "model not found" | the location does not serve `gemini-3.8-live` | set `GOOGLE_CLOUD_LOCATION=us-central1` (not `global`) |
