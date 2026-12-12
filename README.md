@@ -17,47 +17,20 @@ linked. Everything below runs in a terminal.
 
 ### One-time setup
 
-Windows PowerShell:
-
-```powershell
-git clone https://github.com/Saianiruthm/scansaathi-proto.git
-cd scansaathi-proto
-
-python --version                           # needs 3.11 or newer
-# if Activate.ps1 is blocked:  Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-python -m venv .venv
-.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-pip install -r requirements.txt
-Copy-Item .env.example .env
-
-gcloud auth login
-$PROJECT = gcloud projects list --filter="name=scansaathi-proto" --format="value(projectId)"
-$PROJECT                                   # must print exactly one project ID
-gcloud config set project $PROJECT
-gcloud services enable aiplatform.googleapis.com
-gcloud auth application-default login
-gcloud auth application-default set-quota-project $PROJECT
-(Get-Content .env) -replace '^GOOGLE_CLOUD_PROJECT=.*', "GOOGLE_CLOUD_PROJECT=$PROJECT" | Set-Content .env -Encoding ascii
-```
-
 macOS / Linux:
 
 ```bash
 git clone https://github.com/Saianiruthm/scansaathi-proto.git
 cd scansaathi-proto
-
-python3 --version                          # needs 3.11 or newer; the macOS system python3 is 3.9
-# if it is older:  brew install python@3.13   and use python3.13 in the next line
+python3 --version
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
 pip install -r requirements.txt
 cp .env.example .env
-
 gcloud auth login
 PROJECT=$(gcloud projects list --filter="name=scansaathi-proto" --format="value(projectId)")
-echo "$PROJECT"                            # must print exactly one project ID
+echo "$PROJECT"
 gcloud config set project "$PROJECT"
 gcloud services enable aiplatform.googleapis.com
 gcloud auth application-default login
@@ -65,9 +38,41 @@ gcloud auth application-default set-quota-project "$PROJECT"
 sed -i.bak "s/^GOOGLE_CLOUD_PROJECT=.*/GOOGLE_CLOUD_PROJECT=$PROJECT/" .env && rm .env.bak
 ```
 
-`scansaathi-proto` in the filter is the project's display name. The project ID it prints can differ from the name
-(Google may append digits). If nothing prints, run `gcloud projects list`, then set `PROJECT` to the ID by hand and
-continue from `gcloud config set project`.
+`python3 --version` must show 3.11 or newer. The macOS system Python is 3.9, and `pip install` then finds no
+matching `google-adk`. Either install a newer one (`brew install python@3.13`, then `python3.13 -m venv .venv`), or
+let uv fetch it and replace the `python3 -m venv .venv` line with the second line here:
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+~/.local/bin/uv venv --python 3.13 --seed .venv
+```
+
+`echo "$PROJECT"` must print exactly one project ID. `scansaathi-proto` in the filter is the project's display name;
+the ID can differ from it (Google may append digits). If nothing prints, run `gcloud projects list`, set `PROJECT`
+to the ID by hand and continue from `gcloud config set project`.
+
+Windows PowerShell:
+
+```powershell
+git clone https://github.com/Saianiruthm/scansaathi-proto.git
+cd scansaathi-proto
+python --version
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+Copy-Item .env.example .env
+gcloud auth login
+$PROJECT = gcloud projects list --filter="name=scansaathi-proto" --format="value(projectId)"
+$PROJECT
+gcloud config set project $PROJECT
+gcloud services enable aiplatform.googleapis.com
+gcloud auth application-default login
+gcloud auth application-default set-quota-project $PROJECT
+(Get-Content .env) -replace '^GOOGLE_CLOUD_PROJECT=.*', "GOOGLE_CLOUD_PROJECT=$PROJECT" | Set-Content .env -Encoding ascii
+```
+
+If `Activate.ps1` is blocked, run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` first.
 
 ### Keeping these credentials separate (optional)
 
@@ -97,10 +102,10 @@ Live API session, and prints a fix next to anything that fails. When it ends wit
 
 ### Every later run
 
-```
+```bash
 cd scansaathi-proto
 git pull
-.venv\Scripts\Activate.ps1        # macOS / Linux: source .venv/bin/activate
+source .venv/bin/activate        # Windows: .venv\Scripts\Activate.ps1
 python -m server.preflight
 python -m uvicorn server.main:app --port 8000
 ```
@@ -164,14 +169,17 @@ table" is missing, the agent asks: a past ticket in the corpus was delayed becau
 
 ## Evaluation
 
-```
-# 1. Record the 24 golden utterances in a quiet room at http://localhost:8000/record
-#    and move the downloaded <id>.wav files into eval/clips/
+1. Record the 24 golden utterances in a quiet room at http://localhost:8000/record and move the downloaded
+   `<id>.wav` files into `eval/clips/`.
+2. Recognition under noise. Replay every clip clean and at 10, 5 and 0 dB against both recordings:
 
-# 2. Recognition under noise: replay every clip clean and at 10, 5 and 0 dB against both recordings
+```bash
 python -m eval.replay --snr clean,10,5,0
+```
 
-# 3. Turn-taking under noise: open mic, scanner noise only, nobody speaking
+3. Turn-taking under noise. Open mic, scanner noise only, nobody speaking:
+
+```bash
 python -m eval.vad_stress --noise client/noise/mri.wav --seconds 30 --levels -30,-25,-20
 ```
 
