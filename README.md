@@ -12,14 +12,17 @@ display, citation and action-draft cards, and a live board for the mocked ticket
 
 ## Run
 
-Requirements: Python 3.11 or newer, Chrome, a headset, the gcloud CLI, and a Google Cloud project with billing linked.
-Everything below runs in a terminal from the repository folder.
+Requirements: Git, Python 3.11 or newer, Chrome, a headset, the gcloud CLI, and a Google Cloud project with billing
+linked. Everything below runs in a terminal.
 
 ### One-time setup
 
 Windows PowerShell:
 
 ```powershell
+git clone https://github.com/Saianiruthm/scansaathi-proto.git
+cd scansaathi-proto
+
 # if Activate.ps1 is blocked:  Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 python -m venv .venv
 .venv\Scripts\Activate.ps1
@@ -39,6 +42,9 @@ gcloud auth application-default set-quota-project $PROJECT
 macOS / Linux:
 
 ```bash
+git clone https://github.com/Saianiruthm/scansaathi-proto.git
+cd scansaathi-proto
+
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
@@ -71,6 +77,8 @@ anything that fails. When it ends with `Ready`, open http://localhost:8000 in Ch
 ### Every later run
 
 ```
+cd scansaathi-proto
+git pull
 .venv\Scripts\Activate.ps1        # macOS / Linux: source .venv/bin/activate
 python -m server.preflight
 python -m uvicorn server.main:app --port 8000
@@ -91,20 +99,30 @@ python -m uvicorn server.main:app --port 8000
 ## What the prototype demonstrates
 
 **Tanglish and Hinglish barge-in under MRI noise.**
-The scanner recording at `client/noise/mri.wav` is mixed into what the model hears at 10, 5 or 0 dB signal-to-noise
-ratio. The top bar shows `noise: recording (mri.wav)`; without the file it falls back to a synthetic buzz, which is a
-wiring check and not evidence. This is a worst case on two counts: the recording was made inside the magnet room,
-not at the console behind the wall, and it is mixed in after the browser's noise suppression.
+Two recordings of a 1.5 Tesla scanner are in the repository. They were measured before use, and they stress
+different things:
 
-`eval.prep_noise` turns a field recording (24-bit or 32-bit, stereo, any sample rate) into that file: mono, a 30 s
-segment that loops without a click, peak-normalised.
+| File | Sequence | Measured character | What it stresses |
+| --- | --- | --- | --- |
+| `client/noise/mri.wav` | TIRM | pulsed: 20 dB level swing, about 4 onsets a second, strongest modulation at 3.2 Hz, which is syllable rate | turn-taking: voice activity detection and barge-in |
+| `eval/noise/t1_3d.wav` | 3D T1 | steady buzz: 1 dB level swing, 85% of its energy between 300 and 3,400 Hz | recognition: it sits on top of the speech band |
+
+The console mixes `mri.wav` into what the model hears at about 10, 5 or 0 dB, calibrated on the last utterance, and
+the top bar shows `noise: recording (mri.wav)`. This is a worst case on two counts: the recordings were made inside
+the magnet room, not at the console behind the wall, and the noise is added after the browser's noise suppression.
+The eval harness sets the ratio exactly (see Evaluation).
+
+Open mic versus push-to-talk is the finding. A pulsed sequence has the rhythm of speech, so server voice activity
+detection can open a turn on the scanner alone, and a false turn while the agent is talking is a false barge-in.
+`eval.vad_stress` counts those. Push-to-talk has none, because the microphone is closed until the key is held. Hence
+push-to-talk in MRI rooms.
+
+`eval.prep_noise` turns a field recording (24-bit or 32-bit, stereo, any sample rate) into a mono segment that loops
+without a click:
 
 ```
 python -m eval.prep_noise path/to/recording.wav -o client/noise/mri.wav --start 2 --seconds 30
 ```
-
-Open mic versus push-to-talk is the finding: at 0 dB, server voice activity detection can trigger on the scanner;
-push-to-talk does not, because the turn boundary is the operator's thumb. Hence push-to-talk in MRI rooms.
 
 **A live scanner-fault ticket handoff.**
 `Console pe error E 3207 aa raha hai` returns the operator steps from the vendor manual. Then
@@ -128,17 +146,27 @@ table" is missing, the agent asks: a past ticket in the corpus was delayed becau
 ```
 # 1. Record the 24 golden utterances in a quiet room at http://localhost:8000/record
 #    and move the downloaded <id>.wav files into eval/clips/
-# 2. Replay them through the console's WebSocket path at four noise levels
-python -m eval.replay --noise client/noise/mri.wav --snr clean,10,5,0
+
+# 2. Recognition under noise: replay every clip clean and at 10, 5 and 0 dB against both recordings
+python -m eval.replay --snr clean,10,5,0
+
+# 3. Turn-taking under noise: open mic, scanner noise only, nobody speaking
+python -m eval.vad_stress --noise client/noise/mri.wav --seconds 30 --levels -30,-25,-20
 ```
 
-The harness prints tool-and-argument accuracy, p50 and p95 time to first audio, and rupees per query, by language and
-noise level, and writes every row to `eval/results.csv`. Audio is replayed rather than text because text-only evals
-cannot see misheard numbers, clipped turns or late barge-in. Without `--noise` the synthetic stand-in is used and the
-output says so.
+`eval.replay` streams each clip through the console's WebSocket path in push-to-talk mode and prints
+tool-and-argument accuracy, p50 and p95 time to first audio, and rupees per query, by noise recording, level and
+language. Every row goes to `eval/results.csv`. Audio is replayed rather than text because text-only evals cannot
+see misheard numbers or clipped turns. 24 clips over 7 conditions is 168 short sessions.
 
-`python -m eval.mix_noise eval/clips/ta01.wav --noise client/noise/mri.wav --snr 0 -o eval/mixed/ta01_0dB.wav`
-writes the mixed clip for listening.
+The signal-to-noise ratio is measured between 300 and 3,400 Hz. Half the energy of the TIRM recording lies below
+300 Hz, where it masks no speech, so a full-band ratio would make a condition sound harder than it is.
+
+`eval.vad_stress` plays scanner noise into an open-mic session and counts the turns the agent takes with nobody
+speaking. Levels are noise RMS in dBFS; against speech at about -20 dBFS they correspond to 10, 5 and 0 dB.
+
+`python -m eval.mix_noise eval/clips/ta01.wav --noise eval/noise/t1_3d.wav --snr 0 -o eval/mixed/ta01_0dB.wav`
+writes a mixed clip for listening.
 
 ## Layout
 
@@ -153,7 +181,7 @@ server/preflight.py  terminal check of settings, credentials and one Live sessio
 server/knowledge.py, calculators.py, store.py
 corpus/            synthetic SOPs, vendor manual, reporting rules, past tickets, chat tips
 room_cards/        what sits in the session context for this room
-eval/              golden set, noise preparation and mixing, replay harness
+eval/              golden set, noise preparation and mixing, replay harness, open-mic stress test
 tests/             offline test suite
 ```
 
@@ -194,16 +222,20 @@ clinical guidance, and there is no patient data.
 
 ## Credits
 
-MRI noise: `client/noise/mri.wav` is derived from "MRI - TIRM - turbo inversion recovery magnitude.wav" by solidphase
-(https://freesound.org/people/solidphase/sounds/442834/), a 1.5 Tesla scanner recorded with binaural microphones,
-licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changes: trimmed to a 30 s segment,
-downmixed to mono, crossfaded to loop, peak-normalised, converted to 16-bit.
+MRI noise recordings by solidphase on Freesound, a 1.5 Tesla scanner recorded with binaural microphones, licensed
+under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/):
+
+- `client/noise/mri.wav` is derived from "MRI - TIRM - turbo inversion recovery magnitude.wav",
+  https://freesound.org/people/solidphase/sounds/442834/
+- `eval/noise/t1_3d.wav` is derived from "MRI - 3D.wav", https://freesound.org/people/solidphase/sounds/442833/
+
+Changes to both: trimmed to one segment, downmixed to mono, crossfaded to loop, peak-normalised, converted to 16-bit.
 
 ## Tests
 
 `python -m pytest -q` runs the offline suite: calculators, retrieval and its grounding gate, the confirm gate,
 idempotent commits, the WebSocket bridge through the real ADK live flow, the console page in headless Chrome with a
-fake microphone, the public-link guards and the eval harness. The suite uses a scripted stand-in for the model and
+fake microphone, the public-link guards, the audio loader and both eval tools. The suite uses a scripted stand-in for the model and
 does not call the Live API; model behaviour is measured with the replay harness above. The browser test is skipped
 when Playwright or Chrome is not installed.
 

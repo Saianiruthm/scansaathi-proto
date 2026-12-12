@@ -73,12 +73,29 @@ def to_pcm16(x: np.ndarray) -> bytes:
     return (np.clip(x, -1, 1) * 32767).astype("<i2").tobytes()
 
 
+SPEECH_BAND = (300.0, 3400.0)
+
+
+def bandpass(x: np.ndarray, lo: float, hi: float, rate: int = RATE) -> np.ndarray:
+    """Zero everything outside [lo, hi] Hz. Used for level measurement only, never applied to the audio sent."""
+    spec = np.fft.rfft(x)
+    f = np.fft.rfftfreq(len(x), 1 / rate)
+    spec[(f < lo) | (f > hi)] = 0
+    return np.fft.irfft(spec, len(x)).astype(np.float32)
+
+
+def rms(x: np.ndarray) -> float:
+    return float(np.sqrt((x.astype(np.float64) ** 2).mean() + 1e-20))
+
+
 def speech_rms(x: np.ndarray) -> float:
-    """RMS over frames that contain speech (above -40 dBFS), so leading and trailing silence does not dilute it."""
+    """RMS over the frames that carry speech (within 20 dB of the loud frames), so silence does not dilute it."""
     frames = x[: len(x) // 320 * 320].reshape(-1, 320)
-    r = np.sqrt((frames ** 2).mean(axis=1) + 1e-12)
-    voiced = r[r > 0.01]
-    return float(np.sqrt((voiced ** 2).mean())) if len(voiced) else float(np.sqrt((x ** 2).mean() + 1e-12))
+    if not len(frames):
+        return rms(x)
+    r = np.sqrt((frames.astype(np.float64) ** 2).mean(axis=1) + 1e-20)
+    voiced = r[r > max(0.1 * float(np.percentile(r, 95)), 1e-4)]
+    return float(np.sqrt((voiced ** 2).mean())) if len(voiced) else rms(x)
 
 
 def synthetic_noise(seconds: float, seed: int = 7) -> np.ndarray:
@@ -91,12 +108,17 @@ def synthetic_noise(seconds: float, seed: int = 7) -> np.ndarray:
     return (0.5 * gate * buzz + 0.3 * thump + 0.12 * rng.uniform(-1, 1, len(t))).astype(np.float32)
 
 
-def mix_at_snr(speech: np.ndarray, noise: np.ndarray, snr_db: float, lead_s: float = 0.2) -> np.ndarray:
-    """speech + noise scaled so that speech RMS / noise RMS equals snr_db. Noise also covers a short lead-in."""
+def mix_at_snr(speech: np.ndarray, noise: np.ndarray, snr_db: float, lead_s: float = 0.2, band=SPEECH_BAND) -> np.ndarray:
+    """speech + noise, scaled so the signal-to-noise ratio equals snr_db. Noise also covers a short lead-in.
+
+    Both levels are measured inside `band` (300 to 3,400 Hz by default). Scanner noise often carries much of its
+    energy below 300 Hz, where it does not mask speech; a full-band ratio would then overstate how hard the
+    condition is. Pass band=None for a plain full-band ratio. The audio itself is not filtered."""
     pad = np.concatenate([np.zeros(int(lead_s * RATE), np.float32), speech])
     reps = int(np.ceil(len(pad) / len(noise)))
     n = np.tile(noise, reps)[: len(pad)]
-    gain = speech_rms(speech) / (float(np.sqrt((n ** 2).mean() + 1e-12)) * 10 ** (snr_db / 20))
-    out = pad + gain * n
+    s_ref = speech_rms(bandpass(speech, *band)) if band else speech_rms(speech)
+    n_ref = rms(bandpass(n, *band)) if band else rms(n)
+    out = pad + (s_ref / (n_ref * 10 ** (snr_db / 20))) * n
     peak = float(np.abs(out).max())
     return (out / peak * 0.98).astype(np.float32) if peak > 0.98 else out.astype(np.float32)

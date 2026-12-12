@@ -21,19 +21,32 @@ PORT = 8766
 def _speech(seconds=1.5):
     t = np.arange(int(seconds * audio.RATE)) / audio.RATE
     env = (np.sin(2 * np.pi * 3 * t) > -0.2).astype(np.float32)          # syllable-like bursts
-    return (0.2 * env * np.sin(2 * np.pi * 220 * t)).astype(np.float32)
+    return (0.15 * env * (np.sin(2 * np.pi * 600 * t) + 0.6 * np.sin(2 * np.pi * 1500 * t))).astype(np.float32)
 
 
 @pytest.mark.parametrize("snr", [10, 5, 0])
-def test_mix_hits_the_requested_snr(snr):
-    speech, noise = _speech(), audio.synthetic_noise(4)
+@pytest.mark.parametrize("noise_kind", ["speech_band_buzz", "low_rumble_plus_buzz"])
+def test_mix_hits_the_requested_snr_in_the_speech_band(snr, noise_kind):
+    t = np.arange(4 * audio.RATE) / audio.RATE
+    buzz = 0.2 * np.sign(np.sin(2 * np.pi * 700 * t))
+    noise = (buzz if noise_kind == "speech_band_buzz" else buzz + 0.8 * np.sin(2 * np.pi * 60 * t)).astype(np.float32)
+    speech = _speech()
     mixed = audio.mix_at_snr(speech, noise, snr, lead_s=0.0)
-    residual = mixed - speech                                             # what was added is the scaled noise
-    scale = 1.0
-    if np.abs(mixed).max() >= 0.979:                                      # normalised: undo before measuring
-        pytest.skip("mix was peak-normalised")
-    got = 20 * np.log10(audio.speech_rms(speech) / np.sqrt((residual ** 2).mean()) / scale)
+    assert np.abs(mixed).max() < 0.979                                    # not peak-normalised, so levels are comparable
+    added = mixed - speech
+    lo, hi = audio.SPEECH_BAND
+    got = 20 * np.log10(audio.speech_rms(audio.bandpass(speech, lo, hi)) / audio.rms(audio.bandpass(added, lo, hi)))
     assert abs(got - snr) < 0.3, got
+    if noise_kind == "low_rumble_plus_buzz":
+        # A full-band ratio would call this condition far noisier than it is for speech: the rumble masks nothing.
+        full = 20 * np.log10(audio.speech_rms(speech) / audio.rms(added))
+        assert full < snr - 6
+
+
+def test_full_band_snr_is_still_available():
+    speech, noise = _speech(), audio.synthetic_noise(4)
+    mixed = audio.mix_at_snr(speech, noise, 10, lead_s=0.0, band=None)
+    assert abs(20 * np.log10(audio.speech_rms(speech) / audio.rms(mixed - speech)) - 10) < 0.3
 
 
 def test_wav_roundtrip(tmp_path):
@@ -147,3 +160,20 @@ def test_prep_noise_makes_a_clean_loop(tmp_path, monkeypatch):
     faded = prep_noise.make_loop(np.linspace(-1, 1, rate * 2, dtype=np.float32), rate)
     assert abs(float(faded[0]) - float(faded[-1])) < 0.01                       # end meets start: no click at the seam
     assert abs(float(np.linspace(-1, 1, rate * 2)[-1]) - (-1.0)) > 1.9          # the raw ramp would have jumped by 2
+
+
+def test_vad_stress_counts_false_turns(server):
+    """Noise only, open mic: every turn the agent takes is a false trigger."""
+    from eval.vad_stress import run_level
+
+    async def script(conn, kind, payload):
+        if kind == "audio_chunk" and payload in (25, 50):                 # the stand-in "hears speech" twice
+            await conn.emit(_heard("hmm"), _audio(), _done())
+
+    object.__setattr__(server, "script", script)
+    r = asyncio.run(run_level(f"ws://127.0.0.1:{PORT}", audio.synthetic_noise(4), -25, 2.4))
+    assert r["error"] == "" and r["turns"] == 2 and r["heard"] == ["hmm", "hmm"] and r["agent_audio_bytes"] > 0
+    blobs = [b for b in server.conns[-1].realtime if hasattr(b, "data")]
+    sent = np.frombuffer(b"".join(b.data for b in blobs), dtype="<i2").astype(np.float32) / 32768
+    assert abs(20 * np.log10(audio.rms(sent)) - (-25)) < 0.5              # the level asked for is the level sent
+    assert not any(type(b).__name__.startswith("Activity") for b in server.conns[-1].realtime)   # open mic: no markers

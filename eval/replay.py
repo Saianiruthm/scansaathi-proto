@@ -1,6 +1,6 @@
 """Replay recorded utterances through the same WebSocket path the console uses, at several noise levels.
 
-  python -m eval.replay --clips eval/clips --noise client/noise/mri.wav --snr clean,10,5,0
+  python -m eval.replay --snr clean,10,5,0
 
 For every clip and noise level it opens a fresh push-to-talk session, streams the audio in real time, and records:
 what the model heard, which tool it called with which arguments, time from end of speech to first audio byte,
@@ -21,6 +21,7 @@ import websockets
 from . import audio
 
 FRAME = 640  # samples per 40 ms frame at 16 kHz
+DEFAULT_NOISE = ["client/noise/mri.wav", "eval/noise/t1_3d.wav"]
 
 
 def load_golden(path) -> list[dict]:
@@ -121,7 +122,8 @@ async def main():
     ap.add_argument("--url", default="ws://localhost:8000")
     ap.add_argument("--golden", default="eval/golden.jsonl")
     ap.add_argument("--clips", default="eval/clips", help="folder with <id>.wav recordings")
-    ap.add_argument("--noise", default="", help="real scanner recording (WAV). Omit to use the synthetic stand-in.")
+    ap.add_argument("--noise", default="", help="scanner recordings (WAV), comma-separated. Default: the recordings in the "
+                                                "repository if present, otherwise the synthetic stand-in.")
     ap.add_argument("--snr", default="clean,10,5,0")
     ap.add_argument("--out", default="eval/results.csv")
     ap.add_argument("--only", default="", help="comma-separated clip ids")
@@ -132,38 +134,44 @@ async def main():
     cases = [g for g in golden if (Path(a.clips) / f"{g['id']}.wav").exists() and (not only or g["id"] in only)]
     if not cases:
         raise SystemExit(f"No clips found in {a.clips}. Record them at http://localhost:8000/record and save them as <id>.wav.")
-    noise = audio.read_wav(a.noise) if a.noise else audio.synthetic_noise(8)
-    noise_kind = Path(a.noise).name if a.noise else "synthetic stand-in"
+    paths = [p.strip() for p in a.noise.split(",") if p.strip()] or [p for p in DEFAULT_NOISE if Path(p).exists()]
+    noises = {Path(p).stem: audio.read_wav(p) for p in paths} or {"synthetic": audio.synthetic_noise(8)}
     levels = [s.strip() for s in a.snr.split(",") if s.strip()]
-    print(f"{len(cases)} clips x {len(levels)} noise levels, noise: {noise_kind}, server: {a.url}\n")
+    conditions = ([("-", "clean")] if "clean" in levels else []) + [(nz, lv) for nz in noises for lv in levels if lv != "clean"]
+    print(f"{len(cases)} clips x {len(conditions)} conditions, noise: {', '.join(noises)}, "
+          f"SNR measured in the {audio.SPEECH_BAND[0]:.0f}-{audio.SPEECH_BAND[1]:.0f} Hz band, server: {a.url}\n")
 
     rows = []
     for g in cases:
         speech = audio.read_wav(Path(a.clips) / f"{g['id']}.wav")
-        for lv in levels:
-            x = speech if lv == "clean" else audio.mix_at_snr(speech, noise, float(lv))
+        for nz, lv in conditions:
+            x = speech if lv == "clean" else audio.mix_at_snr(speech, noises[nz], float(lv))
             try:
                 r = await run_clip(a.url, audio.to_pcm16(x))
             except Exception as e:  # keep going: one bad session should not lose the run
                 r = {"heard": "", "said": "", "calls": [], "ttfa_ms": None, "inr": None, "error": f"{type(e).__name__}: {e}"}
             ok, why = judge(g["expect"], r["calls"]) if not r["error"] else (False, r["error"])
-            rows.append({"id": g["id"], "lang": g["lang"], "snr": lv, "ok": int(ok), "why": why, "ttfa_ms": r["ttfa_ms"],
+            rows.append({"id": g["id"], "lang": g["lang"], "noise": nz, "snr": lv, "ok": int(ok), "why": why, "ttfa_ms": r["ttfa_ms"],
                          "inr": r["inr"], "heard": r["heard"], "calls": json.dumps(r["calls"], ensure_ascii=False), "said": r["said"]})
-            print(f"{g['id']} {lv:>5}  {'PASS' if ok else 'FAIL'}  first audio {r['ttfa_ms']} ms  heard: {r['heard'][:60]!r}  {why}")
+            print(f"{g['id']} {nz:>10} {lv:>5}  {'PASS' if ok else 'FAIL'}  first audio {r['ttfa_ms']} ms  heard: {r['heard'][:60]!r}  {why}")
 
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     with open(a.out, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0]))
         w.writeheader(); w.writerows(rows)
 
-    print(f"\nnoise: {noise_kind}\n{'lang':<7}{'snr':>6}{'n':>4}{'tool+args':>11}{'p50 ms':>8}{'p95 ms':>8}{'INR/query':>11}")
-    for lang in sorted({r["lang"] for r in rows}):
-        for lv in levels:
-            sel = [r for r in rows if r["lang"] == lang and r["snr"] == lv]
+    print(f"\n{'noise':<11}{'snr':>6}  {'lang':<7}{'n':>4}{'tool+args':>11}{'p50 ms':>8}{'p95 ms':>8}{'INR/query':>11}")
+    for nz, lv in conditions:
+        for lang in sorted({r["lang"] for r in rows}):
+            sel = [r for r in rows if r["lang"] == lang and r["snr"] == lv and r["noise"] == nz]
+            if not sel:
+                continue
             tt = [r["ttfa_ms"] for r in sel if r["ttfa_ms"] is not None]
             inr = [r["inr"] for r in sel if r["inr"] is not None]
             acc = 100 * sum(r["ok"] for r in sel) / len(sel)
-            print(f"{lang:<7}{lv:>6}{len(sel):>4}{acc:>10.0f}%{str(pct(tt, 50)):>8}{str(pct(tt, 95)):>8}{(f'{statistics.mean(inr):.2f}' if inr else '-'):>11}")
+            print(f"{nz:<11}{lv:>6}  {lang:<7}{len(sel):>4}{acc:>10.0f}%{str(pct(tt, 50)):>8}{str(pct(tt, 95)):>8}{(f'{statistics.mean(inr):.2f}' if inr else '-'):>11}")
+    if "synthetic" in noises:
+        print("\nNoise was the synthetic stand-in: these are not MRI results.")
     print(f"\nrows written to {a.out}. First audio here is end of speech to first audio byte at the client socket (no playback buffer).")
 
 

@@ -17,7 +17,7 @@ def main():
     speech = audio.read_wav(a.clip)
     noise = audio.read_wav(a.noise) if a.noise else audio.synthetic_noise(8)
     audio.write_wav(a.out, audio.mix_at_snr(speech, noise, a.snr))
-    print(f"wrote {a.out} at {a.snr:g} dB SNR ({'real recording' if a.noise else 'synthetic noise'})")
+    print(f"wrote {a.out} at {a.snr:g} dB speech-band SNR ({'real recording' if a.noise else 'synthetic noise'})")
 
 
 if __name__ == "__main__":

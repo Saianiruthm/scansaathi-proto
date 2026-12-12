@@ -79,6 +79,9 @@ class FakeConn(BaseLlmConnection):
             self._audio_in_activity = False
         elif isinstance(blob, types.Blob):
             self._audio_in_activity = True
+            self.n_blobs = getattr(self, "n_blobs", 0) + 1
+            if self.n_blobs % 25 == 0:                                         # lets a script react to streamed audio
+                await self.script(self, "audio_chunk", self.n_blobs)
         elif isinstance(blob, types.ActivityEnd) and self._audio_in_activity:   # a spoken turn, not wrapped text
             self.spoken_turns += 1
             await self.script(self, "activity_end", None)

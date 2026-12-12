@@ -99,7 +99,8 @@ def test_console_in_headless_chrome(server, tmp_path):
         page.click("#ptt")                                     # connect: mic permission, worklets, websocket
         page.wait_for_function("document.getElementById('status').textContent.includes('push-to-talk')", timeout=15000)
         assert page.inner_text("#ptt") == "Hold to talk"
-        assert "synthetic" in page.inner_text("#noiseSrc")
+        has_recording = (config.CLIENT_DIR / "noise" / "mri.wav").exists()         # decoded by Chrome when present
+        assert ("recording (mri.wav)" if has_recording else "synthetic") in page.inner_text("#noiseSrc")
         page.select_option("#snr", "5")
 
         # Turn 1: hold space, speak (fake mic), release. Expect a grounded answer and a first-audio reading.
