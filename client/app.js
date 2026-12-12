@@ -87,6 +87,7 @@ async function loadNoise() {
   S.noiseRms = Math.sqrt(s / (d.length / 7)) || 0.1;
   const src = S.ctx.createBufferSource(); src.buffer = buf; src.loop = true; src.connect(S.noiseGain); src.start();
   $('noiseSrc').textContent = 'noise: ' + S.noiseKind;
+  applyNoise();        // honour a level or "hear noise" chosen before connecting
 }
 
 function synthNoise() {
@@ -261,4 +262,8 @@ $('btnConfirm').addEventListener('click', () => S.draftId && sendJson({ type: 'c
 $('btnCancel').addEventListener('click', () => S.draftId && sendJson({ type: 'cancel_tap', draft_id: S.draftId }));
 $('btnReset').addEventListener('click', async () => { await fetch('/api/reset?k=' + encodeURIComponent(KEY), { method: 'POST' }); S.seenTickets.clear(); renderBoard(await (await fetch('/api/board')).json()); });
 fetch('/api/board').then((r) => r.json()).then(renderBoard).catch(() => {});
+// Audio cannot start before a click, so the recording is only decoded on Connect. Say what is waiting.
+fetch('/api/config').then((r) => r.json()).then((c) => {
+  if (!S.ctx) $('noiseSrc').textContent = `noise: ${c.noise_file || 'synthetic'}, loads on Connect`;
+}).catch(() => {});
 window.__scansaathi = S; // for tests

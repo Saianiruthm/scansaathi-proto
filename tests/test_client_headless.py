@@ -96,11 +96,17 @@ def test_console_in_headless_chrome(server, tmp_path):
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.on("response", lambda r: errors.append(f"{r.status} {r.url}") if r.status >= 400 else None)
         page.goto(f"http://127.0.0.1:{PORT}/")
+        page.wait_for_function("document.getElementById('noiseSrc').textContent.includes('loads on Connect')", timeout=5000)
+        page.select_option("#snr", "10")                       # chosen before connecting: must apply once audio starts
+        page.check("#monitor")
         page.click("#ptt")                                     # connect: mic permission, worklets, websocket
         page.wait_for_function("document.getElementById('status').textContent.includes('push-to-talk')", timeout=15000)
         assert page.inner_text("#ptt") == "Hold to talk"
         has_recording = (config.CLIENT_DIR / "noise" / "mri.wav").exists()         # decoded by Chrome when present
         assert ("recording (mri.wav)" if has_recording else "synthetic") in page.inner_text("#noiseSrc")
+        page.wait_for_timeout(400)
+        assert page.evaluate("window.__scansaathi.noiseGain.gain.value") > 0.01          # noise is in the model's input
+        assert page.evaluate("window.__scansaathi.monitorGain.gain.value") > 0.3        # and audible in the headset
         page.select_option("#snr", "5")
 
         # Turn 1: hold space, speak (fake mic), release. Expect a grounded answer and a first-audio reading.
