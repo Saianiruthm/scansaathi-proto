@@ -61,9 +61,12 @@ SLOW_SEARCH_MS = int(os.getenv("SLOW_SEARCH_MS", "0"))           # >0 simulates 
 # Live session options (off by default so the first run has the fewest moving parts)
 TRANSCRIBE_VOCAB = _flag("TRANSCRIBE_VOCAB")
 SESSION_RESUMPTION = _flag("SESSION_RESUMPTION")
-# Push-to-talk disables server VAD, so every user turn must sit between activityStart and activityEnd.
-# Typed text and system events are wrapped the same way. Set to 0 if typed text gets two replies.
-TEXT_IN_ACTIVITY = _flag("TEXT_IN_ACTIVITY", "1")
+# How a text turn (typed text, a system event, a Confirm tap) is sent while push-to-talk has server VAD off.
+#   plain:   realtime text input on its own.
+#   silence: inside activityStart / activityEnd together with 200 ms of silent audio. The Live API rejects a
+#            marked turn that carries no audio (error 1007), so text alone must never be wrapped.
+# python -m server.probe_text tries both against the real model and says which one gets a reply.
+TEXT_TURN = os.getenv("TEXT_TURN", "plain").strip().lower()
 VOICE = os.getenv("SCANSAATHI_VOICE", "")
 VAD_SILENCE_MS = int(os.getenv("VAD_SILENCE_MS", "500"))
 

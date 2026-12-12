@@ -207,6 +207,7 @@ server/tools.py    what the model can call
 server/actions.py  prepare / commit / cancel / escalate, and the policy checks
 server/runtime.py  per-session state and the spoken-confirmation check
 server/preflight.py  terminal check of settings, credentials and one Live session
+server/probe_text.py  tries the ways of sending a text turn in push-to-talk against the real model
 server/knowledge.py, calculators.py, store.py
 corpus/            synthetic SOPs, vendor manual, reporting rules, past tickets, chat tips
 room_cards/        what sits in the session context for this room
@@ -280,7 +281,7 @@ The red banner at the top of the page shows the server's error text.
 | 404 or "model not found" | the location does not serve `gemini-3.8-live` | set `GOOGLE_CLOUD_LOCATION=us-central1` (not `global`) |
 | 400 "invalid argument" naming `behavior` | backend rejects the blocking declaration | `TOOL_BEHAVIOR=unset`, then watch for answers that arrive before the tool result |
 | 400 naming transcription or resumption | optional feature not accepted | keep `TRANSCRIBE_VOCAB=0` and `SESSION_RESUMPTION=0` |
-| Typed text gets no reply, or two replies, in push-to-talk | how the model treats text when server VAD is off | flip `TEXT_IN_ACTIVITY` (1 or 0); the same switch governs the spoken acknowledgement |
+| Typed text, the spoken ticket acknowledgement or the Confirm tap gets no reply in push-to-talk | how the model treats a text turn when server VAD is off | run `python -m server.probe_text` and set `TEXT_TURN` in `.env` to the mode it recommends |
 | Typed text works, voice does nothing | microphone not delivering audio | the level meter at the bottom should move while space is held; pick the headset mic in Chrome |
 | Commit refused after saying confirm | the transcript did not catch it | check the Live transcript; say "confirm" or "aama" clearly, or tap Confirm; `CONFIRM_GATE=tap` as a last resort |
 | The agent answers itself in open mic | speaker audio reaching the mic | use a headset, or stay in push-to-talk |

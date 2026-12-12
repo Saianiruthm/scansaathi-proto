@@ -228,8 +228,8 @@ def test_fault_ticket_handoff_with_push_to_talk_confirm(monkeypatch):
     i = kinds.index("Blob")
     assert kinds[i - 1:i + 2] == ["ActivityStart", "Blob", "ActivityEnd"] and conn.realtime[i].mime_type == "audio/pcm;rate=16000"
     assert conn.spoken_turns == 1
-    # typed text and system events are wrapped in an activity too, because server VAD is off in push-to-talk
-    assert kinds.count("ActivityStart") == kinds.count("ActivityEnd") == 3 and "SYSTEM EVENT" in conn.state["announced"]
+    # typed text and system events go in as plain text turns: a marked turn without audio is rejected by the API
+    assert kinds.count("ActivityStart") == kinds.count("ActivityEnd") == 1 and "SYSTEM EVENT" in conn.state["announced"]
     committed = next(m for m in msgs if m["type"] == "committed")
     assert committed["ticket_id"] == "RAD-2291" and conn.state["commit"]["status"] == "committed"
     ticket = store.board()["tickets"][0]
@@ -316,3 +316,35 @@ def test_session_time_limit(monkeypatch):
         msgs, _ = _collect(ws, lambda j: j["type"] == "error")
     assert "cap spend" in msgs[-1]["message"]
     assert "session_end" in [r["event"] for r in store.audit_rows()]
+
+
+def test_text_turn_silence_mode_carries_audio_inside_the_markers(monkeypatch):
+    """TEXT_TURN=silence: a text turn in push-to-talk is bracketed and never without audio (API error 1007)."""
+    async def script(conn, kind, payload):
+        if kind == "text":
+            await conn.emit(_audio(), _say("ok"), _done())
+
+    client, llm, store = _client(script, monkeypatch, TEXT_TURN="silence")
+    with client, _ws(client, "/ws/t?mode=ptt") as ws:
+        ws.receive_json()
+        ws.send_text(json.dumps({"type": "text", "text": "hello"}))
+        _collect(ws, lambda j: j["type"] == "turn_complete")
+    conn = llm.conns[0]
+    kinds = [type(b).__name__ for b in conn.realtime]
+    assert kinds == ["ActivityStart", "Blob", "ActivityEnd"]
+    blob = conn.realtime[1]
+    assert blob.mime_type == "audio/pcm;rate=16000" and len(blob.data) == 6400 and set(blob.data) == {0}
+    assert any(p.text == "hello" for c in conn.contents for p in (c.parts or []))
+
+
+def test_text_turn_is_never_wrapped_in_open_mic(monkeypatch):
+    async def script(conn, kind, payload):
+        if kind == "text":
+            await conn.emit(_audio(), _done())
+
+    client, llm, store = _client(script, monkeypatch, TEXT_TURN="silence")
+    with client, _ws(client, "/ws/t?mode=vad") as ws:
+        ws.receive_json()
+        ws.send_text(json.dumps({"type": "text", "text": "hello"}))
+        _collect(ws, lambda j: j["type"] == "turn_complete")
+    assert llm.conns[0].realtime == []

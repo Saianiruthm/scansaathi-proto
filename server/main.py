@@ -179,9 +179,10 @@ def create_app(agent=None, store: Store | None = None) -> FastAPI:
             if rt.ptt_active and _tries < 20:            # the tech is mid-utterance: wait for the release
                 loop.call_later(0.5, inject, text, _tries + 1)
                 return
-            wrap = mode == "ptt" and config.TEXT_IN_ACTIVITY
+            wrap = mode == "ptt" and config.TEXT_TURN == "silence"
             if wrap:
                 queue.send_activity_start()
+                queue.send_realtime(types.Blob(data=b"\x00" * 6400, mime_type="audio/pcm;rate=16000"))
             queue.send_content(types.Content(role="user", parts=[types.Part(text=text)]))
             if wrap:
                 queue.send_activity_end()
