@@ -180,7 +180,7 @@ python -m eval.replay --snr clean,10,5,0
 3. Turn-taking under noise. Open mic, scanner noise only, nobody speaking:
 
 ```bash
-python -m eval.vad_stress --noise client/noise/mri.wav --seconds 30 --levels -30,-25,-20
+python -m eval.vad_stress --noise client/noise/mri.wav --seconds 30 --levels=-30,-25,-20
 ```
 
 `eval.replay` streams each clip through the console's WebSocket path in push-to-talk mode and prints
@@ -196,6 +196,41 @@ speaking. Levels are noise RMS in dBFS; against speech at about -20 dBFS they co
 
 `python -m eval.mix_noise eval/clips/ta01.wav --noise eval/noise/t1_3d.wav --snr 0 -o eval/mixed/ta01_0dB.wav`
 writes a mixed clip for listening.
+
+### Results, 13 December 2026
+
+The rows are in `eval/results/replay_2026-12-13.csv`: what was heard, the tool calls, the reply, the time to first
+audio and the cost of each of the 168 sessions.
+
+| Scanner noise | Level | Tamil-English | Hindi-English | Wrong value used | First audio p50 | Rupees per query |
+|---|---|---|---|---|---|---|
+| none | clean | 9 / 12 | 9 / 12 | 0 | 1.86 s | 0.92 |
+| pulsed TIRM | 10 dB | 10 / 12 | 10 / 12 | 2 | 1.85 s | 0.96 |
+| pulsed TIRM | 5 dB | 9 / 12 | 11 / 12 | 1 | 1.96 s | 0.96 |
+| pulsed TIRM | 0 dB | 8 / 12 | 6 / 12 | 4 | 1.85 s | 0.92 |
+| steady 3D T1 | 10 dB | 11 / 12 | 11 / 12 | 0 | 1.92 s | 0.92 |
+| steady 3D T1 | 5 dB | 11 / 12 | 11 / 12 | 0 | 1.83 s | 0.93 |
+| steady 3D T1 | 0 dB | 10 / 12 | 10 / 12 | 0 | 1.81 s | 0.94 |
+
+136 of 168 sessions called the expected tool with the exact arguments. The 32 misses, after reading each reply:
+
+- 7: a wrong value reached a tool or a draft (65 kg for 62, creatinine 3.15 for 3.1, a vial count twice, and
+  "patient on table: yes" for "illa" three times). All under the pulsed recording. Each was said back in the reply
+  or the read-back, and no draft was written.
+- 11: the agent asked instead of guessing ("Which abdomen protocol?", "say the code digit by digit").
+- 5: a different first step: it offered to log an extravasation before saying what to do (4), and gave the
+  angiography rate without the volume (1).
+- 1: it answered another question ("stroke" heard as "stock" at 0 dB).
+- 7: the test was wrong. `hi05` expects a search, but a previous contrast reaction is a hard stop on the Room Card,
+  and the agent answered from it as designed.
+- 1: the connection to the model dropped after the right calculator call.
+
+`ta11` is also a flawed case: it describes a stroke patient while the mock worklist holds an abdomen study, and the
+agent questioned the mismatch in three of seven runs.
+
+Time to first audio by tool calls in the turn: 1.16 s with none, 1.86 s with one or more, 2.63 s with two or more.
+
+Open microphone, pulsed recording alone, 30 s at each of -30, -25 and -20 dBFS: no false turn, no false interrupt.
 
 ## Layout
 
@@ -308,18 +343,21 @@ A public endpoint spends credits for anyone who opens it, so the app has three g
 cap on concurrent sessions, and a time limit per session.
 
 ```
-gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com
-gcloud run deploy scansaathi --source . --region asia-south1 --allow-unauthenticated --timeout 3600 --session-affinity --max-instances 1 --set-env-vars GOOGLE_GENAI_USE_ENTERPRISE=TRUE,GOOGLE_CLOUD_PROJECT=PROJECT_ID,GOOGLE_CLOUD_LOCATION=us-central1,ACCESS_CODE=CHOSEN_CODE,MAX_SESSIONS=3,MAX_SESSION_S=600
+gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com compute.googleapis.com
+gcloud projects add-iam-policy-binding PROJECT_ID --member="serviceAccount:PROJECT_NUMBER-compute@developer.gserviceaccount.com" --role="roles/run.builder" --condition=None
+gcloud projects add-iam-policy-binding PROJECT_ID --member="serviceAccount:PROJECT_NUMBER-compute@developer.gserviceaccount.com" --role="roles/aiplatform.user" --condition=None
+gcloud run deploy scansaathi --source . --region us-central1 --allow-unauthenticated --timeout 3600 --session-affinity --max-instances 1 --quiet --set-env-vars GOOGLE_GENAI_USE_ENTERPRISE=TRUE,GOOGLE_CLOUD_PROJECT=PROJECT_ID,GOOGLE_CLOUD_LOCATION=us-central1,ACCESS_CODE=CHOSEN_CODE,MAX_SESSIONS=3,MAX_SESSION_S=600
 ```
+
+The first role lets Cloud Build build from source in a new project; without it the deploy stops with "the default
+service account is missing required IAM permissions". It takes a couple of minutes to apply. The second lets the
+service call the model. `gcloud projects describe PROJECT_ID --format='value(projectNumber)'` prints the number.
+
+The service runs in the model's region. Measured from Bengaluru, that took about 0.2 s off the median time to first
+audio compared with a server on the laptop (1.76 s against 1.93 s).
 
 The link to share is the service URL with the code: `https://scansaathi-xxxx.a.run.app/?k=CHOSEN_CODE`. Without the
 `?k=` part the page loads but refuses to open a session.
-
-The service identity needs access to the model (the default compute service account unless another is set):
-
-```
-gcloud projects add-iam-policy-binding PROJECT_ID --member="serviceAccount:PROJECT_NUMBER-compute@developer.gserviceaccount.com" --role="roles/aiplatform.user"
-```
 
 The microphone needs HTTPS, which Cloud Run provides. The mock tickets live in `/tmp` on the instance and reset when
 it restarts.

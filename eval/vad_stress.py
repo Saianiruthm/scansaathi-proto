@@ -1,6 +1,6 @@
 """Open-mic stress test: play scanner noise with nobody speaking and count how often the agent thinks it heard a turn.
 
-  python -m eval.vad_stress --noise client/noise/mri.wav --seconds 30 --levels -30,-25,-20
+  python -m eval.vad_stress --noise client/noise/mri.wav --seconds 30 --levels=-30,-25,-20
 
 In open-mic mode the server's voice activity detection decides when a turn starts. A pulsed scanner sequence has a
 rhythm close to speech, so it can open turns by itself, and a false turn while the agent is talking is a false
