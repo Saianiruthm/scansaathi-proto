@@ -35,6 +35,10 @@ def _heard(text):
     return LlmResponse(input_transcription=types.Transcription(text=text, finished=True))
 
 
+def _heard_part(text):
+    return LlmResponse(input_transcription=types.Transcription(text=text, finished=False), partial=True)
+
+
 def _call(name, **args):
     return LlmResponse(content=types.Content(role="model", parts=[types.Part(function_call=types.FunctionCall(id=f"fc-{name}", name=name, args=args))]))
 
@@ -258,6 +262,61 @@ def test_commit_without_spoken_confirm_is_refused(monkeypatch):
     assert llm.conns[0].state["commit"]["status"] == "refused"
     assert any(m["type"] == "gate" and m["decision"] == "none" for m in msgs)
     assert store.board()["tickets"] == []
+
+
+def _speak(ws):
+    ws.send_text(json.dumps({"type": "activity_start"}))
+    ws.send_bytes(b"\x00\x00" * 1600)
+    ws.send_text(json.dumps({"type": "activity_end"}))
+
+
+def test_confirm_transcribed_in_tamil_script_passes_the_gate(monkeypatch):
+    async def script(conn, kind, payload):
+        if kind == "text":
+            await conn.emit(_call("prepare_action", action_type="stat_flag", details="Suspected stroke inside window"))
+        elif kind == "tool_result" and payload.name == "prepare_action":
+            conn.state["draft"] = payload.response["draft_id"]
+            await conn.emit(_audio(), _say(payload.response["read_back"]), _done())
+        elif kind == "activity_end":
+            # fragments first, the commit before the whole-utterance transcript has landed
+            await conn.emit(_heard_part("கன்"), _heard_part("பார்ம்"), _call("commit_action", draft_id=conn.state["draft"]),
+                            _heard("கன்பார்ம்."))
+        elif kind == "tool_result" and payload.name == "commit_action":
+            conn.state["commit"] = payload.response
+            await conn.emit(_audio(), _done())
+
+    client, llm, store = _client(script, monkeypatch, ACK_DELAY_S=-1)
+    with client, _ws(client, "/ws/t?mode=ptt") as ws:
+        ws.receive_json()
+        ws.send_text(json.dumps({"type": "text", "text": "mark this STAT"}))
+        _collect(ws, lambda j: j["type"] == "turn_complete")
+        _speak(ws)
+        msgs, _ = _collect(ws, lambda j: j["type"] == "turn_complete")
+    assert llm.conns[0].state["commit"]["status"] == "committed" and len(store.board()["tickets"]) == 1
+    heard = [m for m in msgs if m["type"] == "transcript" and m["role"] == "user"]
+    assert [m["final"] for m in heard] == [False, False, True] and not any(m["type"] == "gate" for m in msgs)
+
+
+def test_transcript_of_the_request_landing_after_the_draft_does_not_confirm_it(monkeypatch):
+    async def script(conn, kind, payload):
+        if kind == "activity_end":
+            await conn.emit(_call("prepare_action", action_type="stat_flag", details="Suspected stroke inside window"))
+        elif kind == "tool_result" and payload.name == "prepare_action":
+            # "ok, aama, mark it" is transcribed only now, and the model commits without a read-back
+            await conn.emit(_heard("Ok, aama."), _call("commit_action", draft_id=payload.response["draft_id"]))
+        elif kind == "tool_result" and payload.name == "commit_action":
+            conn.state["commit"] = payload.response
+            await conn.emit(_audio(), _done())
+
+    client, llm, store = _client(script, monkeypatch, CONFIRM_WAIT_S=0.2)
+    with client, _ws(client, "/ws/t?mode=ptt") as ws:
+        ws.receive_json()
+        _speak(ws)
+        msgs, _ = _collect(ws, lambda j: j["type"] == "turn_complete")
+    res = llm.conns[0].state["commit"]
+    assert res["status"] == "refused" and "Do not read the draft again" in res["next"]
+    gate = next(m for m in msgs if m["type"] == "gate")
+    assert gate["decision"] == "none" and gate["heard"] == "" and store.board()["tickets"] == []
 
 
 def test_open_mic_config_and_tap_confirm(monkeypatch):

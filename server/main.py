@@ -205,12 +205,13 @@ def create_app(agent=None, store: Store | None = None) -> FastAPI:
                 kind = data.get("type")
                 if kind == "activity_start" and mode == "ptt":
                     rt.ptt_active = True
+                    rt.mark_ptt_start()
                     queue.send_activity_start()
                 elif kind == "activity_end" and mode == "ptt":
                     queue.send_activity_end()
                     rt.ptt_active = False
                 elif kind == "text" and data.get("text"):
-                    rt.add_user_text(data["text"])
+                    rt.add_user_text(data["text"], typed=True)
                     inject(data["text"])
                 elif kind == "confirm_tap" and data.get("draft_id") in rt.drafts:
                     rt.tap_confirmed.add(data["draft_id"])
@@ -228,7 +229,7 @@ def create_app(agent=None, store: Store | None = None) -> FastAPI:
                     await send_json({"type": "error", "message": f"{event.error_code or ''} {event.error_message or ''}".strip()})
                 tx = event.input_transcription
                 if tx and tx.text:
-                    rt.add_user_text(tx.text)
+                    rt.add_user_text(tx.text, final=bool(tx.finished))
                     await send_json({"type": "transcript", "role": "user", "text": tx.text, "final": bool(tx.finished)})
                 tx = event.output_transcription
                 if tx and tx.text:

@@ -1,9 +1,10 @@
 """Unit tests for the parts that must never be wrong: calculators, grounding gate, confirm gate, idempotent commits."""
 import asyncio
+import time
 
 import pytest
 
-from server import actions, calculators, config, knowledge, runtime
+from server import actions, calculators, config, heard, knowledge, runtime
 from server.store import Store
 
 
@@ -15,6 +16,13 @@ def store():
 @pytest.fixture()
 def rt():
     return runtime.SessionRT("t1", loop=None, mode="ptt")
+
+
+def _drain(rt):
+    out = []
+    while not rt.ui.empty():
+        out.append(rt.ui.get_nowait())
+    return out
 
 
 def test_egfr_matches_deck_example():
@@ -74,6 +82,97 @@ def test_error_code_lookup_normalises_what_was_heard():
 ])
 def test_spoken_decision(said, expect):
     assert runtime.spoken_decision(said) == expect
+
+
+@pytest.mark.parametrize("said", [
+    "கன்பார்ம்.", "கன்பார்ம் பண்ணு.", "கன்ஃபார்ம்", "கன்பர்ம்", "ஆமா கன்பார்ம்",                  # Tamil script
+    "कन्फर्म", "कंफर्म कर दो", "कन्फ़र्म", "कनफर्म कीजिए", "हाँ जी कन्फर्म करो",                          # Devanagari
+    "ಕನ್ಫರ್ಮ್", "ಕನ್ಫರ್ಮ್ ಮಾಡಿ", "ಕಂಫರ್ಮ್",                                                    # Kannada
+    "కన్ఫర్మ్", "কনফার্ম", "કન્ફર્મ", "ਕਨਫ਼ਰਮ",                                                # no entry of their own
+])
+def test_confirm_is_recognised_in_whatever_script_the_transcriber_writes(said):
+    assert heard.spoken_decision(said) == "yes"
+
+
+@pytest.mark.parametrize("said", ["கேன்சல்", "கேன்ஸல் பண்ணு", "कैंसल", "कैन्सिल कर दो", "ಕ್ಯಾನ್ಸಲ್", "క్యాన్సిల్"])
+def test_cancel_is_recognised_in_whatever_script(said):
+    assert heard.spoken_decision(said) == "no"
+
+
+@pytest.mark.parametrize("said", [
+    "கன்சோல்", "कंसोल", "console", "கம்பெனி", "कंपनी", "காண்ட்ராஸ்ட்", "சாரி",      # sound-alikes
+    "கன்பார்ம் பண்ணலாமா", "confirm-aa?", "did you confirm the creatinine",       # questions about confirming
+    "confirm, creatinine 2.1", "confirm cheyyoddu", "కన్ఫర్మ్ చేయొద్దు",            # unknown words after the command
+])
+def test_gate_stays_shut_on_sound_alikes_and_on_unknown_words_after_confirm(said):
+    assert heard.spoken_decision(said) == "none"
+
+
+@pytest.mark.parametrize("said", [
+    "don't confirm", "do not send it", "mat confirm karo", "confirm mat karo", "मत कन्फर्म करो", "confirm nahi",
+    "not ok", "கன்பார்ம் பண்ணாதே", "confirm pannaadhe", "ok wait",
+])
+def test_negation_before_or_after_the_command_is_a_no(said):
+    assert heard.spoken_decision(said) == "no"
+
+
+def test_romanize_folds_the_indic_scripts_to_the_same_letters():
+    assert {heard.romanize(w) for w in ("कन्फर्म", "ಕನ್ಫರ್ಮ್", "కన్ఫర్మ్", "કન્ફર્મ")} == {"kanpharm"}
+    assert heard.romanize("கன்பார்ம்") == "kanparm" and heard.romanize("ಕ್ಯಾನ್ಸಲ್") == "kyansal"
+    assert heard.tokens("கன்பார்ம் பண்ணு. 1.8, don't") == ["கன்பார்ம்", "பண்ணு", "1", "8", "don't"]
+
+
+def test_utterance_is_stamped_when_it_started_not_when_its_transcript_landed(rt, store, monkeypatch):
+    """The tech says "aama, raise it"; the draft is made; the transcript of that sentence lands afterwards.
+    It must not confirm the draft it asked for."""
+    monkeypatch.setattr(config, "CONFIRM_WAIT_S", 0.1)
+    monkeypatch.setattr(config, "ACK_DELAY_S", -1)
+    rt.mark_ptt_start()
+    rt.add_user_text("aa", final=False)
+    time.sleep(0.02)
+    d = _draft_fault(rt, store)
+    rt.add_user_text("ma", final=False)
+    rt.add_user_text("Aama.", final=True)
+    assert rt.heard_for(rt.drafts[d["draft_id"]]) == ""
+    assert asyncio.run(actions.commit(rt, store, d["draft_id"]))["status"] == "refused"
+    # no fragments at all before the draft: the push-to-talk press still dates the utterance
+    rt.mark_ptt_start()
+    time.sleep(0.02)
+    d2 = _draft_fault(rt, store)
+    rt.add_user_text("ok", final=True)
+    assert asyncio.run(actions.commit(rt, store, d2["draft_id"]))["status"] == "refused"
+    # a press after the read-back counts, fragments or not
+    time.sleep(0.02)
+    rt.mark_ptt_start()
+    rt.add_user_text("கன்", final=False)
+    rt.add_user_text("பார்ம்", final=False)
+    assert rt.confirmation(rt.drafts[d2["draft_id"]]) == "yes"          # fragments join into one word
+    rt.add_user_text("கன்பார்ம்.", final=True)
+    assert rt.heard_for(rt.drafts[d2["draft_id"]]) == "கன்பார்ம்."
+    assert asyncio.run(actions.commit(rt, store, d2["draft_id"]))["status"] == "committed"
+
+
+def test_unfinished_transcript_is_kept_once(rt):
+    t0 = time.time()
+    rt.add_user_text("wait ", final=False)
+    rt.add_user_text("a minute", final=False)
+    rt.mark_turn_end()                                   # the agent's turn ended before a whole-utterance transcript
+    rt.add_user_text("Wait a minute.", final=True)       # which then lands late
+    assert [t for _, t in rt.user_text] == ["wait a minute"] and rt.heard_since(t0) == "wait a minute"
+    rt.add_user_text("confirm", typed=True)
+    assert runtime.spoken_decision(rt.heard_since(t0)) == "yes"
+
+
+def test_refusal_tells_the_agent_not_to_read_the_draft_again(rt, store, monkeypatch):
+    monkeypatch.setattr(config, "CONFIRM_WAIT_S", 0.1)
+    d = _draft_fault(rt, store)
+    time.sleep(0.02)
+    rt.add_user_text("confirm cheyyoddu", typed=True)
+    res = asyncio.run(actions.commit(rt, store, d["draft_id"]))
+    assert res["status"] == "refused" and "Do not read the draft again" in res["next"]
+    gate = [m for m in _drain(rt) if m["type"] == "gate"][-1]
+    assert gate["decision"] == "none" and gate["heard"] == "confirm cheyyoddu"
+    assert "confirm or cancel" in d["next"]
 
 
 def _draft_fault(rt, store):

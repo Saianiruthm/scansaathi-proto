@@ -141,7 +141,7 @@ function handle(m) {
     case 'citation': showSource(m); break;
     case 'no_source': showNoSource(m); break;
     case 'draft': showDraft(m); break;
-    case 'gate': draftNote(m.decision === 'no' ? 'Heard “no”: nothing written.' : 'No confirmation heard: nothing written.', true); break;
+    case 'gate': gateNote(m); break;
     case 'committed': showCommitted(m); break;
     case 'cancelled': $('draftCard').className = 'card'; $('draftState').textContent = 'cancelled'; $('draftButtons').classList.add('hidden'); break;
     case 'ack': draftNote(m.note, false); system(`${m.ticket_id}: ${m.note}`); break;
@@ -214,10 +214,21 @@ function showDraft(m) {
   $('draftButtons').classList.remove('hidden');
 }
 function draftNote(text, bad) { const el = $('draftNote'); if (!el) return; const d = document.createElement('div'); d.className = 'note'; d.style.color = bad ? 'var(--red)' : 'var(--green)'; d.textContent = text; el.appendChild(d); }
+function gateNote(m) {
+  // One line per draft, updated in place: what the gate decided, what it heard, and how often.
+  const host = $('draftNote'); if (!host) return;
+  let el = $('gateNote');
+  if (!el) { el = document.createElement('div'); el.id = 'gateNote'; el.className = 'note'; el.style.color = 'var(--red)'; el.dataset.n = '0'; host.appendChild(el); }
+  const n = Number(el.dataset.n) + 1; el.dataset.n = String(n);
+  const heard = m.heard ? ` Heard “${m.heard.slice(-60)}”` : ' Nothing was heard after the read-back.';
+  el.textContent = (m.decision === 'no' ? 'Heard a no: nothing written.' : 'No confirmation recognised: nothing written.') + heard +
+    (m.decision === 'no' ? '' : ' Say “confirm” or tap Confirm.') + (n > 1 ? ` (${n} times)` : '');
+}
 function showCommitted(m) {
   const id = m.ticket_id || m.incident_id || (m.item ? `${m.item}: ${m.on_hand} left` : 'done');
   if (m.kind === 'escalation' || !$('draftNote')) { system(`${m.title || m.kind}: ${id}`); if (m.kind === 'escalation') return; }
   $('draftCard').className = 'card done'; $('draftState').textContent = 'committed'; $('draftButtons').classList.add('hidden');
+  const g = $('gateNote'); if (g) g.remove();
   draftNote(`Written: ${id}` + (m.sent_to ? ` → ${m.sent_to}` : ''), false);
 }
 function renderBoard(b) {

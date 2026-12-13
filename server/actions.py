@@ -129,8 +129,9 @@ def prepare(rt: SessionRT, store: Store, action_type: str, details: str = "", er
     rt.push({"type": "draft", "draft_id": draft_id, "kind": kind, "title": title, "queue": queue,
              "fields": [{"k": k, "v": v} for k, v in fields]})
     return {"status": "drafted", "draft_id": draft_id, "read_back": read_back, "nothing_written_yet": True,
-            "next": "Read back every field to the tech in their language and ask them to confirm. "
-                    "Call commit_action only after they say yes or confirm."}
+            "next": "Say the read-back to the tech in the reply language. Keep numbers, drug names and codes exactly. "
+                    "End by asking them to say confirm or cancel, and keep those two words in English. "
+                    "Call commit_action only after they answer."}
 
 
 async def commit(rt: SessionRT, store: Store, draft_id: str) -> dict:
@@ -152,12 +153,14 @@ async def commit(rt: SessionRT, store: Store, draft_id: str) -> dict:
         await asyncio.sleep(0.1)
         decision = rt.confirmation(draft)
     if decision != "yes":
-        store.audit(rt.sid, "commit_refused", {"draft_id": draft["id"], "decision": decision})
-        rt.push({"type": "gate", "draft_id": draft["id"], "decision": decision})
+        heard = rt.heard_for(draft)
+        store.audit(rt.sid, "commit_refused", {"draft_id": draft["id"], "decision": decision, "heard": heard})
+        rt.push({"type": "gate", "draft_id": draft["id"], "decision": decision, "heard": heard})
         if decision == "no":
             return {"status": "refused", "reason": "The tech said no. Nothing was written. Ask what to change, or cancel."}
-        return {"status": "refused", "reason": "No spoken confirmation was heard after the read-back. Nothing was written. "
-                                                "Read it back and wait for the tech to say confirm."}
+        return {"status": "refused", "reason": "No confirmation was recognised in what the tech said. Nothing was written.",
+                "next": "Do not read the draft again and do not call commit_action again yet. In one short sentence, "
+                        "ask the tech to say only the word confirm, or cancel, or to tap Confirm on the screen."}
 
     kind, payload = draft["kind"], draft["payload"]
     result: dict = {"status": "committed", "draft_id": draft["id"], "kind": kind}

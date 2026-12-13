@@ -205,7 +205,8 @@ server/main.py     FastAPI app, WebSocket bridge to ADK run_live, usage and cost
 server/agent.py    the agent: instruction, Room Card, tool list
 server/tools.py    what the model can call
 server/actions.py  prepare / commit / cancel / escalate, and the policy checks
-server/runtime.py  per-session state and the spoken-confirmation check
+server/runtime.py  per-session state: what the tech said and when, open drafts, usage
+server/heard.py    the spoken-confirmation check: confirm and cancel in any script
 server/preflight.py  terminal check of settings, credentials and one Live session
 server/probe_text.py  tries the ways of sending a text turn in push-to-talk against the real model
 server/knowledge.py, calculators.py, store.py
@@ -221,10 +222,19 @@ tests/             offline test suite
   tool runs. For a dose or a threshold that is exactly wrong, so every tool makes the model wait for its result.
   `SLOW_SEARCH_MS=600` simulates a slow enterprise connector and switches search to NON_BLOCKING with WHEN_IDLE
   scheduling, where the model holds the floor and speaks the result when it lands.
-- **The confirm gate is outside the model.** `commit_action` checks the input transcript for a confirmation heard
-  after the draft was made. If the model skips the read-back and commits, the commit is refused and nothing is
-  written. In open-mic mode only speech after the read-back ended counts, so the agent's own voice cannot confirm.
+- **The confirm gate is outside the model.** `commit_action` checks what the tech said after the draft was made
+  (`server/heard.py`). If the model skips the read-back and commits, the commit is refused and nothing is written.
   Tapping Confirm on the card always works.
+  - *One command word, any script.* A transcriber that hears the English word "confirm" in a Tamil or Hindi
+    sentence often writes it in that script: கன்பார்ம், कन्फर्म, ಕನ್ಫರ್ಮ್. The Indic script blocks share one Unicode
+    layout, so one table folds them all to Latin letters, and `confirm` and `cancel` are recognised without an entry
+    per language. Everyday words (`aama`, `haan`, `sari`, `ok`) are a convenience list for Tamil, Hindi and Kannada.
+  - *Closed by default.* A turn is a yes only if nothing unrecognised follows the confirming word. In Indian
+    languages the negation follows it (`confirm pannaadhe`, `confirm mat karo`), so an unknown trailing word keeps
+    the gate shut and the agent asks for the single word. `don't confirm` is a no.
+  - *Dated by speech, not by transcript.* An utterance is stamped with the moment the tech started it. The
+    transcript of the sentence that asked for the draft can land after the draft exists; it does not confirm it.
+  - In open-mic mode only speech after the read-back ended counts, so the agent's own voice cannot confirm.
 - **Numbers come from tools.** Contrast volume and eGFR are computed in Python. An approval request is rejected
   unless `calc_egfr` ran in the session and the value is in the band that needs approval.
 - **No SOP, no answer.** Retrieval returns `found: false` below a match threshold and the agent says so and offers
@@ -287,7 +297,7 @@ The red banner at the top of the page shows the server's error text.
 | 400 naming transcription or resumption | optional feature not accepted | keep `TRANSCRIBE_VOCAB=0` and `SESSION_RESUMPTION=0` |
 | Typed text, the spoken ticket acknowledgement or the Confirm tap gets no reply in push-to-talk | how the model treats a text turn when server VAD is off | run `python -m server.probe_text` and set `TEXT_TURN` in `.env` to the mode it recommends |
 | Typed text works, voice does nothing | microphone not delivering audio | the level meter at the bottom should move while space is held; pick the headset mic in Chrome |
-| Commit refused after saying confirm | the transcript did not catch it | check the Live transcript; say "confirm" or "aama" clearly, or tap Confirm; `CONFIRM_GATE=tap` as a last resort |
+| Commit refused after saying confirm | the gate did not recognise what was transcribed | the draft card shows what it heard; say the single word "confirm", or tap Confirm; `CONFIRM_GATE=tap` as a last resort |
 | The agent answers itself in open mic | speaker audio reaching the mic | use a headset, or stay in push-to-talk |
 
 An AI Studio key also works as a backend: see the second block in `.env.example`.
